@@ -1,7 +1,7 @@
 import createFAangband from "./faangband.js";
 import { graphicsModes } from "./tiles.js";
 
-const profileDirectory = "/pocketfaangband-profile";
+const profileDirectory = "/__POCKETFAANGBAND_PROFILE__-profile";
 let preferredSaveSlot = new URL(self.location.href).searchParams.get("slot") || "";
 const input = [];
 let waiting;

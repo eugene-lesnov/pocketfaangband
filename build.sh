@@ -11,7 +11,8 @@ pocketfaangband_version=${3:-dev}
 if [[ -z ${3:-} && -f "$project_dir/VERSION" ]]; then
     pocketfaangband_version=$(<"$project_dir/VERSION")
 fi
-if [[ $pocketfaangband_version != dev && ! $pocketfaangband_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
+if [[ $pocketfaangband_version != dev && ! $pocketfaangband_version =~ ^nightly-[0-9a-f]{12}$ &&
+      ! $pocketfaangband_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
     printf 'Invalid PocketFAangband version: %s\n' "$pocketfaangband_version" >&2
     exit 1
 fi
@@ -92,6 +93,15 @@ tar --format=gnu --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 \
 mkdir site
 cp "$source_dir"/web/* site/
 sed -i "s/__POCKETFAANGBAND_VERSION__/$pocketfaangband_version/" site/{index,licenses}.html
+profile_name=pocketfaangband
+if [[ $pocketfaangband_version == nightly-* ]]; then
+    profile_name=pocketfaangband-nightly
+    sed -i -e 's@"/pocketfaangband"@"/pocketfaangband/nightly/"@' \
+        -e 's/"PocketFAangband"/"PocketFAangband Nightly"/' site/manifest.webmanifest
+    sed -i -e 's@<title>PocketFAangband</title>@<title>PocketFAangband Nightly</title>@' \
+        -e 's@id="view-title">PocketFAangband</h2>@id="view-title">PocketFAangband Nightly</h2>@' site/index.html
+fi
+sed -i "s/__POCKETFAANGBAND_PROFILE__/$profile_name/" site/{engine-worker,terminal,theme}.js
 cp "$source_dir/COPYING" site/gpl-2.0.txt
 cp "$source_dir/emscripten/LICENSE" site/emscripten-license.txt
 cp "$source_dir/emscripten/AUTHORS" site/emscripten-authors.txt
@@ -116,7 +126,7 @@ sources=("${objects[@]/%.o/.c}")
 sources=("${sources[@]/#/src/}")
 
 emcc -O2 -Isrc -DBUILD_ID="$faangband_version" \
-    -DPRIVATE_USER_PATH='"/pocketfaangband-profile"' -DUSE_PRIVATE_PATHS \
+    -DPRIVATE_USER_PATH="\"/$profile_name-profile\"" -DUSE_PRIVATE_PATHS \
     -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=worker -sEXIT_RUNTIME=1 \
     -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 -sALLOW_MEMORY_GROWTH \
     -sINVOKE_RUN=0 -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain -lidbfs.js \
