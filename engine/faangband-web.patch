@@ -1374,6 +1374,32 @@ index f10bf7d..01f06bc 100644
  void message_add(const char *str, uint16_t type);
  const char *message_str(uint16_t age);
  uint16_t message_count(uint16_t age);
+diff --git a/src/mon-make.c b/src/mon-make.c
+index 006158f..0508416 100644
+--- a/src/mon-make.c
++++ b/src/mon-make.c
+@@ -941,7 +941,7 @@ void delete_monster_idx(struct chunk *c, int m_idx)
+ 	/* Monster is gone from square and group, and no longer targeted */
+ 	square_set_mon(c, grid, 0);
+ 	monster_remove_from_groups(c, mon);
+-	monster_remove_from_targets(c, mon);
++	monster_update_target_indices(c, m_idx, 0);
+ 
+ 	/* Free any heatmaps */
+ 	if (mon->noise.grids) {
+@@ -1066,9 +1066,9 @@ void monster_index_move(struct chunk *c, int i1, int i2)
+ 	if (mon->mimicked_obj)
+ 		mon->mimicked_obj->mimicking_m_idx = i2;
+ 
+-	/* Update the target */
+-	if (target_get_monster() == mon)
+-		target_set_monster(cave_monster(c, i2));
++	if (c == cave)
++		target_change_monster_index(i1, i2);
++	monster_update_target_indices(c, i1, i2);
+ 
+ 	/* Update the health bar */
+ 	if (player->upkeep->health_who == mon)
 diff --git a/src/mon-move.c b/src/mon-move.c
 index d7801f0..20fe748 100644
 --- a/src/mon-move.c
@@ -1392,7 +1418,7 @@ index d7801f0..20fe748 100644
  
  	/* Out of options - monster is paralyzed by fear (unless attacked) */
 diff --git a/src/mon-util.c b/src/mon-util.c
-index 38314c7..ed7272e 100644
+index 38314c7..cb364f6 100644
 --- a/src/mon-util.c
 +++ b/src/mon-util.c
 @@ -495,7 +495,7 @@ void update_mon(struct monster *mon, struct chunk *c, bool full)
@@ -1434,6 +1460,45 @@ index 38314c7..ed7272e 100644
  				msg("The %s was really a monster!", o_name);
  
  			/* Clear the mimicry */
+@@ -1852,18 +1857,15 @@ void monster_make_heatmaps(struct chunk *c, struct monster *mon)
+ }
+ 
+ /**
+- * Remove a monster as the target of any other monster
+- *
+- * Currently the monster with its target removed does not acquire a new one
++ * Keep other monsters' targets in sync when a monster moves slots or dies.
+  */
+-void monster_remove_from_targets(struct chunk *c, struct monster *mon)
++void monster_update_target_indices(struct chunk *c, int old_index, int new_index)
+ {
+-	int i;
+-	for (i = 1; i < cave_monster_max(c); i++) {
+-		struct monster *mon1 = cave_monster(c, i);
+-		if (!mon1->race) continue;
+-		if (mon1->target.midx == mon->midx) {
+-			mon1->target.midx = 0;
+-		}
++	/* Single combat uses the next free slot temporarily when swapping monsters. */
++	int limit = MIN(cave_monster_max(c) + 1, z_info->level_monster_max);
++	for (int i = 1; i < limit; i++) {
++		struct monster *mon = cave_monster(c, i);
++		if (mon->race && mon->target.midx == old_index)
++			mon->target.midx = new_index;
+ 	}
+ }
+diff --git a/src/mon-util.h b/src/mon-util.h
+index 9e85816..65973d5 100644
+--- a/src/mon-util.h
++++ b/src/mon-util.h
+@@ -55,6 +55,6 @@ bool monster_change_shape(struct monster *mon);
+ bool monster_revert_shape(struct monster *mon);
+ struct loc monster_target_loc(const struct monster *mon);
+ void monster_make_heatmaps(struct chunk *c, struct monster *mon);
+-void monster_remove_from_targets(struct chunk *c, struct monster *mon);
++void monster_update_target_indices(struct chunk *c, int old_index, int new_index);
+ 
+ #endif /* MONSTER_UTILITIES_H */
 diff --git a/src/obj-desc.c b/src/obj-desc.c
 index fb70543..d93986b 100644
 --- a/src/obj-desc.c
@@ -2334,6 +2399,37 @@ index 88f0b98..e11b2c4 100644
  
  	/* Handle stuff */
  	handle_stuff(player);
+diff --git a/src/target.c b/src/target.c
+index 92373ae..3147ee9 100644
+--- a/src/target.c
++++ b/src/target.c
+@@ -419,6 +419,14 @@ struct monster *target_get_monster(void)
+ }
+ 
+ 
++void target_change_monster_index(int old_index, int new_index)
++{
++	if (target.midx == old_index) target.midx = new_index;
++	if (target_fixed && old_target.midx == old_index)
++		old_target.midx = new_index;
++}
++
++
+ /**
+  * True if the player's current target is in LOS.
+  */
+diff --git a/src/target.h b/src/target.h
+index 273ffc5..bff6e62 100644
+--- a/src/target.h
++++ b/src/target.h
+@@ -55,6 +55,7 @@ bool target_accept(int y, int x);
+ void coords_desc(char *buf, int size, int y, int x);
+ void target_get(struct loc *grid);
+ struct monster *target_get_monster(void);
++void target_change_monster_index(int old_index, int new_index);
+ bool target_sighted(void);
+ struct point_set *target_get_monsters(int mode, monster_predicate pred,
+ 	bool restrict_to_panel);
 diff --git a/src/trap.c b/src/trap.c
 index 9d49e9d..409daaa 100644
 --- a/src/trap.c
