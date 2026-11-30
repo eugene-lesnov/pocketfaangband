@@ -1460,6 +1460,11 @@ function terminalLine(row, end) {
         row * frame.width, row * frame.width + (end ?? frame.width))).trim() : "";
 }
 
+function storeSummary(store) {
+    const gold = `Gold Remaining: ${store.gold} au`;
+    return store.shopkeeper ? `${store.shopkeeper} · Purse limit ${store.purse} au per item · ${gold}` : gold;
+}
+
 function showMessagePause(data) {
     discoveryArrow.hidden = true;
     if (messagePause.hidden) messagePauseTrigger = document.activeElement;
@@ -1467,7 +1472,7 @@ function showMessagePause(data) {
     mainView.inert = false;
     if (menu?.store && data.menu?.id === menu.id) {
         const store = data.menu.store;
-        if (!store.home) activeList.summary.textContent = `Gold Remaining: ${store.gold} au`;
+        if (!store.home) activeList.summary.textContent = storeSummary(store);
     }
     if (data.context.pausedMessages?.length) {
         pausedMessage.replaceChildren(...data.context.pausedMessages.map(journalEntry));
@@ -3287,7 +3292,7 @@ function renderMenu(state, description = state?.description ?? "") {
     const results = query ? knowledgeResults(state.rows, query) : undefined;
     const rows = results?.visible ?? (state.search ? state.rows.filter(row => row.sectionOnly) : state.rows);
     const raceSummary = !state.choice && state.birth?.className && state.birth.race;
-    const summary = state.burden || raceSummary || (showGold ? `Gold Remaining: ${state.store.gold} au` : "");
+    const summary = state.burden || raceSummary || (showGold ? storeSummary(state.store) : "");
     menuSummary.textContent = results?.count ?
         `${results.count} ${results.count === 1 ? "match" : "matches"}` : summary;
     menuSummary.hidden = !menuSummary.textContent;

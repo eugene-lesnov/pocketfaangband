@@ -944,9 +944,11 @@ EM_JS(void, web_set_inven_burden, (const char *burden), {
     Module['inputMenu'].burden = UTF8ToString(burden).trimEnd();
 });
 
-EM_JS(void, web_set_store, (const char *name, bool home, bool inspect_only, bool item_actions), {
+EM_JS(void, web_set_store, (const char *name, bool home, bool inspect_only, bool item_actions,
+        const char *shopkeeper, int32_t purse), {
     Module['inputMenu'].store = { name: UTF8ToString(name), home: !!home,
-        inspectOnly: !!inspect_only, itemActions: !!item_actions };
+        inspectOnly: !!inspect_only, itemActions: !!item_actions,
+        shopkeeper: shopkeeper ? UTF8ToString(shopkeeper) : "", purse };
 });
 
 EM_JS(bool, is_store_menu, (void), {
