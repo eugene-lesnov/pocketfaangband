@@ -1288,7 +1288,7 @@ index 9e205da..9b77437 100644
  		return effect_do(shape->breath->effect, source_player(), NULL, &ident,
  						 true, dir, 0, 0, NULL);
 diff --git a/src/game-world.c b/src/game-world.c
-index b33a198..a3b8eff 100644
+index b33a198..1d5443c 100644
 --- a/src/game-world.c
 +++ b/src/game-world.c
 @@ -37,6 +37,9 @@
@@ -1311,7 +1311,7 @@ index b33a198..a3b8eff 100644
 +	int32_t tick = turn % len + len / 4;
 +	int hour = (24 * tick / len) % 24;
 +	int min = (1440 * tick / len) % 60;
-+	strnfmt(buf, size, "%d:%02d %s", hour % 12 ? hour % 12 : 12, min, hour < 12 ? "AM" : "PM");
++	strnfmt(buf, size, "%02d:%02d", hour, min);
 +}
 +
  /**
