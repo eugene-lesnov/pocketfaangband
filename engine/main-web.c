@@ -187,7 +187,8 @@ bool web_edit_autoinscription(struct object_kind *kind, const char *rune, const 
 
 const char *web_set_text_prompt(const char *prompt)
 {
-    if (text_entry && (text_entry->item || text_entry->automatic)) Term_gotoxy(0, 0);
+    if (input_mode == WEB_INPUT_QUANTITY || (text_entry && (text_entry->item || text_entry->automatic)))
+        Term_gotoxy(0, 0);
     return web_set_prompt(prompt);
 }
 
@@ -336,12 +337,30 @@ static int stock_limit(struct web_store_trade *trade, bool single)
     return low;
 }
 
-static int trade_amount(const char *value, int maximum)
+static int quantity_maximum = -1;
+
+static int quantity_amount(const char *value, int maximum, bool letter_means_all)
 {
-    if (streq(value, "*")) return maximum;
-    if (!value[0] || value[strspn(value, "0123456789")]) return 0;
+    if (streq(value, "*") || (letter_means_all && isalpha((unsigned char)value[0]) && !value[1]))
+        return maximum;
+    if (!value[0] || value[strspn(value, "0123456789")]) return -1;
     int amount = atoi(value);
-    return amount <= maximum ? amount : 0;
+    return amount <= maximum ? amount : -1;
+}
+
+int web_get_quantity(const char *prompt, int maximum)
+{
+    char value[8] = "1";
+    int amount = -1;
+    enum web_input_mode previous = web_set_input_mode(WEB_INPUT_QUANTITY);
+    quantity_maximum = maximum;
+    while (get_string(prompt, value, sizeof(value))) {
+        amount = quantity_amount(value, maximum, true);
+        if (amount >= 0) break;
+    }
+    quantity_maximum = -1;
+    web_set_input_mode(previous);
+    return amount;
 }
 
 int web_store_quantity(struct store *store, struct object *item, bool from_stock, bool single)
@@ -361,11 +380,15 @@ int web_store_quantity(struct store *store, struct object *item, bool from_stock
     bool entered = get_string(prompt, value, sizeof(value));
     current_trade = NULL;
     web_set_input_mode(previous);
-    return entered ? trade_amount(value, trade.maximum) : 0;
+    return entered ? MAX(0, quantity_amount(value, trade.maximum, false)) : 0;
 }
 
 EM_JS(void, set_edit_value, (const char *value, int cursor, bool initial), {
     Module['inputContext'] = { value: UTF8ToString(value), cursor, initial: !!initial };
+});
+
+EM_JS(void, set_quantity_limit, (int maximum, bool valid), {
+    Module['inputContext'].quantity = { maximum, valid: !!valid };
 });
 
 EM_JS(void, set_trade_quote, (const char *verb, const char *item, int maximum, int amount,
@@ -518,11 +541,15 @@ void web_set_edit_value(const char *value, int cursor, bool initial)
 {
     set_edit_value(value, cursor, initial);
     const struct web_store_trade *trade = current_trade;
-    if (!trade) return;
+    if (!trade) {
+        if (quantity_maximum >= 0)
+            set_quantity_limit(quantity_maximum, quantity_amount(value, quantity_maximum, true) >= 0);
+        return;
+    }
 
     bool home = store_is_home(trade->store);
     bool buying = trade->from_stock && !home;
-    int amount = trade_amount(value, trade->maximum);
+    int amount = MAX(0, quantity_amount(value, trade->maximum, false));
     struct object part = { 0 };
     char name[512];
     object_copy_amt(&part, trade->item, amount ? amount : 1);
