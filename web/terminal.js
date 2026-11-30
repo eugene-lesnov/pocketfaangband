@@ -65,6 +65,7 @@ const birthStartOver = document.querySelector("#birth-start-over");
 const characterConditions = document.querySelector("#character-conditions");
 const characterCombat = document.querySelector("#character-combat");
 const characterDefenses = document.querySelector("#character-defenses");
+const characterModifiers = document.querySelector("#character-modifiers");
 const characterProgress = document.querySelector("#character-progress");
 const characterProgressLabel = document.querySelector("#character-progress-label");
 const journal = document.querySelector("#journal");
@@ -940,14 +941,21 @@ function renderConditions(container) {
     container.append(list);
 }
 
-function renderBirthAttributes(rows) {
+function renderCharacterAttributes(rows) {
+    if (rows.some(({ breakdown }) => !breakdown)) {
+        characterAttributes.replaceChildren(characterRows(rows));
+        return;
+    }
     const table = document.createElement("table");
-    table.className = "birth-attributes";
+    table.className = "character-attributes";
     const header = table.createTHead().insertRow();
-    for (const [label, description] of [
+    const showCurrent = rows.some(({ breakdown }) => breakdown.reduced);
+    const columns = [
         ["", "Stat"], ["Self", "Base stat"], ["RB", "Race bonus"],
         ["CB", "Class bonus"], ["EB", "Equipment bonus"], ["Best", "Best"],
-    ]) {
+    ];
+    if (showCurrent) columns.push(["Current", "Current stat after draining"]);
+    for (const [label, description] of columns) {
         const cell = document.createElement("th");
         cell.scope = "col";
         cell.textContent = label;
@@ -957,7 +965,7 @@ function renderBirthAttributes(rows) {
     }
     const body = table.createTBody();
     const bonus = (value) => value < 0 ? String(value) : `+${value}`;
-    for (const { label, breakdown } of rows) {
+    for (const { label, value: current, breakdown } of rows) {
         const row = body.insertRow();
         const name = document.createElement("th");
         name.scope = "row";
@@ -967,6 +975,7 @@ function renderBirthAttributes(rows) {
         for (const value of [base, bonus(raceBonus), bonus(classBonus), bonus(equipmentBonus), best]) {
             row.insertCell().textContent = value;
         }
+        if (showCurrent) row.insertCell().textContent = breakdown.reduced ? current : "";
     }
     characterAttributes.replaceChildren(table);
 }
@@ -985,8 +994,7 @@ function renderCharacter() {
         { label: "HP", value: `${sheet.hp}/${sheet.maxHp}` },
         ...(reviewing || sheet.magic ? [{ label: "SP", value: `${sheet.sp}/${sheet.maxSp}` }] : []),
     ];
-    if (reviewing) renderBirthAttributes(rowsFor(0));
-    else characterAttributes.replaceChildren(characterRows(rowsFor(0)));
+    renderCharacterAttributes(rowsFor(0));
 
     const progress = new Map(rowsFor(2).map(({ label, value }) => [label, value]));
     const combat = rowsFor(3);
@@ -1018,6 +1026,12 @@ function renderCharacter() {
         ["abilities", "Abilities"], ["hindrances", "Hindrances"]]) {
         appendCharacterGroup(characterDefenses, title, sheet.defenses.filter((row) => row.group === group));
     }
+    characterModifiers.replaceChildren();
+    for (const [group, title] of [["stat_modifiers", "Stat modifiers"], ["sustains", "Sustains"],
+        ["modifiers", "Modifiers"]]) {
+        appendCharacterGroup(characterModifiers, title, sheet.defenses.filter((row) => row.group === group));
+    }
+    characterModifiers.parentElement.hidden = !characterModifiers.childElementCount;
 
     characterProgressLabel.textContent = reviewing ? "Background, progress & history" : "Progress & history";
     characterProgress.replaceChildren(characterRows([
@@ -1047,7 +1061,7 @@ function renderCharacter() {
 
 function focusCharacter() {
     for (const detail of characterScreen.querySelectorAll(".character-detail")) {
-        detail.open = mode === "birth-review" && detail.id !== "character-defenses-section";
+        detail.open = mode === "birth-review" && !detail.classList.contains("playing-only");
     }
     characterScreen.scrollTop = 0;
     characterScreen.focus({ preventScroll: true });

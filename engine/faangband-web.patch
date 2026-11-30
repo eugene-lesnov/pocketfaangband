@@ -5048,7 +5048,7 @@ index 2b630a3..918568b 100644
  	if (out.type & EVT_SELECT) {
  		selection = m->cursor;
 diff --git a/src/ui-equip-cmp.c b/src/ui-equip-cmp.c
-index b74cca9..09e5fbc 100644
+index b74cca9..e924a6d 100644
 --- a/src/ui-equip-cmp.c
 +++ b/src/ui-equip-cmp.c
 @@ -36,6 +36,11 @@
@@ -5073,7 +5073,7 @@ index b74cca9..09e5fbc 100644
  	enum equippable_quality qual;
  	int slot;
  	int nmlen;
-@@ -303,8 +311,415 @@ static struct indirect_sort_data sort_dat;
+@@ -303,8 +311,414 @@ static struct indirect_sort_data sort_dat;
  
  
  
@@ -5272,11 +5272,10 @@ index b74cca9..09e5fbc 100644
 +
 +static void web_comparison_value(char *buf, size_t len, int value, bool known, int category)
 +{
-+	if (category < 3 || value == UI_ENTRY_UNKNOWN_VALUE ||
-+			value == UI_ENTRY_VALUE_NOT_PRESENT || (!known && !value))
-+		web_format_property(buf, len, value, known, category == 0);
-+	else
-+		strnfmt(buf, len, "%+d", value);
++	enum web_property_format kind = WEB_FLAG;
++	if (category == 0) kind = WEB_RESISTANCE;
++	if (category >= 3) kind = WEB_MODIFIER;
++	web_format_property(buf, len, value, known, kind);
 +}
 +
 +static const char *web_shield_position(const struct object *weapon)
@@ -5489,7 +5488,7 @@ index b74cca9..09e5fbc 100644
  	const struct menu_display_state states[] = {
  		/* EQUIP_CMP_MENU_DONE */
  		{ "", 0, false, false },
-@@ -1591,8 +2006,11 @@ static char *set_short_name(const struct object *obj, size_t length,
+@@ -1591,8 +2005,11 @@ static char *set_short_name(const struct object *obj, size_t length,
  		nmsrc = obj->known->ego->name;
  		tail = true;
  	} else {
@@ -5503,7 +5502,7 @@ index b74cca9..09e5fbc 100644
  		nmsrc = buf;
  		tail = false;
  	}
-@@ -2000,6 +2418,9 @@ struct add_obj_to_summary_closure {
+@@ -2000,6 +2417,9 @@ struct add_obj_to_summary_closure {
  	const struct player *p;
  	struct equippable_summary *summary;
  	enum equippable_source src;
@@ -5513,7 +5512,7 @@ index b74cca9..09e5fbc 100644
  };
  
  
-@@ -2053,6 +2474,9 @@ static void add_obj_to_summary(const struct object *obj, void *closure)
+@@ -2053,6 +2473,9 @@ static void add_obj_to_summary(const struct object *obj, void *closure)
  
  	e->obj = obj;
  	e->src = c->src;
@@ -6779,7 +6778,7 @@ index 516b0d7..e34d3c4 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..2ef388f 100644
+index 1182f0e..5188716 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,156 @@
@@ -6889,7 +6888,7 @@ index 1182f0e..2ef388f 100644
 +	int level, const char *history, int hp, int max_hp, int sp, int max_sp, bool magic);
 +void web_character_row(int section, const char *label, const char *value);
 +void web_character_stat_breakdown(const char *base, int race_bonus, int class_bonus,
-+	int equipment_bonus, const char *best);
++	int equipment_bonus, const char *best, bool reduced);
 +void web_character_defense_source(const char *name, const char *value);
 +void web_character_defense(const char *group, const wchar_t *label, int length,
 +	const char *value, const char *temporary);
@@ -9502,31 +9501,73 @@ index 96e1551..ae31100 100644
 +#endif
  }
 diff --git a/src/ui-player.c b/src/ui-player.c
-index 4612f74..4aad60a 100644
+index 4612f74..3be4d28 100644
 --- a/src/ui-player.c
 +++ b/src/ui-player.c
-@@ -1035,6 +1035,137 @@ void display_player(int mode)
+@@ -1035,6 +1035,169 @@ void display_player(int mode)
  	}
  }
  
 +#ifdef __EMSCRIPTEN__
-+void web_format_property(char *buf, size_t len, int value, bool known, bool resistance)
++void web_format_property(char *buf, size_t len, int value, bool known, enum web_property_format kind)
 +{
-+	int neutral = resistance ? RES_LEVEL_BASE : 0;
++	int neutral = kind == WEB_RESISTANCE ? RES_LEVEL_BASE : 0;
 +	if (value == UI_ENTRY_UNKNOWN_VALUE || (!known && value == neutral)) {
 +		my_strcpy(buf, "Unknown", len);
++	} else if (kind == WEB_MODIFIER && value != UI_ENTRY_VALUE_NOT_PRESENT) {
++		strnfmt(buf, len, "%+d", value);
 +	} else if (value == UI_ENTRY_VALUE_NOT_PRESENT || value == neutral) {
 +		my_strcpy(buf, known ? "None" : "Unknown", len);
-+	} else if (resistance) {
++	} else if (kind == WEB_RESISTANCE) {
 +		strnfmt(buf, len, "%d%%", RES_LEVEL_BASE - value);
 +	} else {
 +		my_strcpy(buf, value < 0 ? "Cancelled" : "Active", len);
 +	}
 +}
 +
-+static void web_character_defenses(void)
++static bool web_has_property(int value, int neutral)
 +{
-+	const char *groups[] = { "resistances", "abilities", "hindrances" };
++	return value != neutral && value != UI_ENTRY_UNKNOWN_VALUE && value != UI_ENTRY_VALUE_NOT_PRESENT;
++}
++
++static void web_character_property_row(const char *group, const wchar_t *label,
++		enum web_property_format kind, int value, const int *sources, bool known, const char *effect)
++{
++	char property[32];
++	int neutral = kind == WEB_RESISTANCE ? RES_LEVEL_BASE : 0;
++	web_format_property(property, sizeof(property), value, known, kind);
++	web_character_defense(group, label, wcslen(label), property, effect);
++	for (int slot = 0; slot <= player->body.count; ++slot) {
++		if (!web_has_property(sources[slot], neutral)) continue;
++		web_format_property(property, sizeof(property), sources[slot], true, kind);
++		if (slot == player->body.count) {
++			web_character_defense_source("Innate", property);
++		} else {
++			const struct object *obj = slot_object(player, slot);
++			if (!obj) continue;
++			char name[256];
++			object_desc(name, sizeof(name), obj, ODESC_BASE, player);
++			web_character_defense_source(format("%s (%s)", name, player->body.slots[slot].name), property);
++		}
++	}
++}
++
++static bool web_character_property_known(const int *sources, int n)
++{
++	for (int i = 0; i < n; ++i)
++		if (sources[i] == UI_ENTRY_UNKNOWN_VALUE) return false;
++	return true;
++}
++
++static void web_character_properties(void)
++{
++	static const struct {
++		const char *name;
++		enum web_property_format kind;
++	} groups[] = {
++		{ "resistances", WEB_RESISTANCE }, { "abilities", WEB_FLAG }, { "hindrances", WEB_FLAG },
++		{ "modifiers", WEB_MODIFIER }, { "stat_modifiers", WEB_MODIFIER }
++	};
 +	const char *categories[] = { "CHAR_SCREEN1", NULL };
 +	int count = player->body.count;
 +	int *values = mem_alloc((count + 1) * sizeof(*values));
@@ -9535,9 +9576,11 @@ index 4612f74..4aad60a 100644
 +	struct cached_player_data *innate = NULL;
 +
 +	for (size_t i = 0; i < N_ELEMENTS(groups); ++i) {
-+		categories[1] = groups[i];
++		categories[1] = groups[i].name;
++		bool stat = streq(groups[i].name, "stat_modifiers");
++		enum web_property_format kind = groups[i].kind;
 +		struct ui_entry_iterator *iter = initialize_ui_entry_iterator_const(
-+			check_for_two_categories, categories, groups[i]);
++			check_for_two_categories, categories, groups[i].name);
 +		for (int remaining = count_ui_entry_iterator(iter); remaining > 0; --remaining) {
 +			struct ui_entry *entry = advance_ui_entry_iterator(iter);
 +			struct ui_entry_combiner_funcs combiner;
@@ -9550,39 +9593,31 @@ index 4612f74..4aad60a 100644
 +			compute_ui_entry_values_for_player(entry, player, &innate,
 +				&values[count], &aux[count]);
 +
-+			int value, temporary;
-+			combiner.vec_func(count + 1, values, aux, &value, &temporary);
-+			bool known = is_ui_entry_for_known_rune(entry, player);
-+			bool resistance = i == 0;
-+			char total[32], effect[32] = "", property[32];
-+			int neutral = resistance ? RES_LEVEL_BASE : 0;
-+			if (temporary != neutral && temporary != UI_ENTRY_VALUE_NOT_PRESENT &&
-+					temporary != UI_ENTRY_UNKNOWN_VALUE) {
-+				web_format_property(effect, sizeof(effect), temporary, true, resistance);
-+				if (resistance && value <= RES_LEVEL_MIN)
-+					value = value * temporary / RES_LEVEL_BASE;
-+			}
-+
 +			wchar_t label[64];
 +			get_ui_entry_label(entry, N_ELEMENTS(label), false, label);
-+			web_format_property(total, sizeof(total), value, known, resistance);
-+			web_character_defense(groups[i], label, wcslen(label), total, *effect ? effect : NULL);
-+			for (int slot = 0; slot <= count; ++slot) {
-+				int source = values[slot];
-+				if (source == neutral || source == UI_ENTRY_UNKNOWN_VALUE ||
-+						source == UI_ENTRY_VALUE_NOT_PRESENT) continue;
-+				web_format_property(property, sizeof(property), source, true, resistance);
-+				if (slot == count) {
-+					web_character_defense_source("Innate", property);
-+				} else {
-+					const struct object *obj = slot_object(player, slot);
-+					if (!obj) continue;
-+					char name[256];
-+					object_desc(name, sizeof(name), obj, ODESC_BASE, player);
-+					web_character_defense_source(
-+						format("%s (%s)", name, player->body.slots[slot].name), property);
-+				}
++			if (stat) values[count] = 0;
++			int value, auxiliary;
++			combiner.vec_func(count + 1, values, aux, &value, &auxiliary);
++			if (stat) {
++				web_character_property_row(groups[i].name, label, kind, value, values,
++					web_character_property_known(values, count + 1), NULL);
++				web_character_property_row("sustains", label, WEB_FLAG, auxiliary, aux,
++					web_character_property_known(aux, count + 1), NULL);
++				continue;
 +			}
++
++			int neutral = kind == WEB_RESISTANCE ? RES_LEVEL_BASE : 0;
++			char effect[32] = "";
++			if (web_has_property(auxiliary, neutral)) {
++				struct ui_entry_combiner_state combined;
++				web_format_property(effect, sizeof(effect), auxiliary, true, kind);
++				combiner.init_func(value, neutral, &combined);
++				combiner.accum_func(auxiliary, neutral, &combined);
++				combiner.finish_func(&combined);
++				value = combined.accum;
++			}
++			web_character_property_row(groups[i].name, label, kind, value, values,
++				is_ui_entry_for_known_rune(entry, player), *effect ? effect : NULL);
 +		}
 +		release_ui_entry_iterator(iter);
 +	}
@@ -9615,27 +9650,23 @@ index 4612f74..4aad60a 100644
 +		panel_free(panel);
 +	}
 +	for (int stat = 0; stat < STAT_MAX; ++stat) {
-+		char current[8], best[8], value[32], label[4];
++		char current[8], best[8], base[8], label[5];
++		bool reduced = player->stat_cur[stat] < player->stat_max[stat];
 +		cnv_stat(player->state.stat_use[stat], current, sizeof(current));
 +		cnv_stat(player->state.stat_top[stat], best, sizeof(best));
-+		strnfmt(label, sizeof(label), "%.3s", stat_names[stat]);
-+		strnfmt(value, sizeof(value), "%s", current);
-+		if (player->state.stat_use[stat] < player->state.stat_top[stat])
-+			strnfmt(value, sizeof(value), "%s / %s", current, best);
-+		web_character_row(0, label, value);
-+		if (preview) {
-+			char base[8];
-+			cnv_stat(player->stat_max[stat], base, sizeof(base));
-+			web_character_stat_breakdown(base, player->race->r_adj[stat],
-+				player->class->c_adj[stat], player->state.stat_add[stat], best);
-+		}
++		cnv_stat(player->stat_max[stat], base, sizeof(base));
++		strnfmt(label, sizeof(label), "%.3s%s", reduced ? stat_names_reduced[stat] : stat_names[stat],
++			player->stat_max[stat] == 18 + 100 ? "!" : "");
++		web_character_row(0, label, current);
++		web_character_stat_breakdown(base, player->race->r_adj[stat],
++			player->class->c_adj[stat], player->state.stat_add[stat], best, reduced);
 +	}
 +	if (!preview) {
 +		for (size_t i = 0; i < N_ELEMENTS(player->recall); i++) {
 +			if (player->recall[i])
 +				web_character_row(5, "Recall point", level_name(&world->levels[player->recall[i]]));
 +		}
-+		web_character_defenses();
++		web_character_properties();
 +	}
 +}
 +#endif
@@ -9643,7 +9674,7 @@ index 4612f74..4aad60a 100644
  
  /**
   * Write a character dump
-@@ -1327,6 +1458,17 @@ bool dump_save(const char *path)
+@@ -1327,6 +1490,17 @@ bool dump_save(const char *path)
  
  
  
@@ -9661,7 +9692,7 @@ index 4612f74..4aad60a 100644
  #define INFO_SCREENS 2 /* Number of screens in character info mode */
  
  
-@@ -1357,11 +1499,28 @@ void do_cmd_change_name(void)
+@@ -1357,11 +1531,28 @@ void do_cmd_change_name(void)
  		Term_putstr(2, prompt_line, -1, COLOUR_WHITE, p);
  
  		/* Query */
@@ -9690,7 +9721,7 @@ index 4612f74..4aad60a 100644
  				case 'c': {
  					if(arg_force_name)
  						msg("You are not allowed to change your name!");
-@@ -1377,7 +1536,11 @@ void do_cmd_change_name(void)
+@@ -1377,7 +1568,11 @@ void do_cmd_change_name(void)
  					break;
  				}
  
@@ -9702,7 +9733,7 @@ index 4612f74..4aad60a 100644
  					char buf[1024];
  					char fname[80];
  
-@@ -1391,6 +1554,7 @@ void do_cmd_change_name(void)
+@@ -1391,6 +1586,7 @@ void do_cmd_change_name(void)
  						else
  							msg("Character dump failed!");
  					}
@@ -9711,15 +9742,16 @@ index 4612f74..4aad60a 100644
  				}
  				
 diff --git a/src/ui-player.h b/src/ui-player.h
-index 5f7f15c..3ab79a4 100644
+index 5f7f15c..1ba4a99 100644
 --- a/src/ui-player.h
 +++ b/src/ui-player.h
-@@ -13,4 +13,10 @@ void write_character_dump(ang_file *fff);
+@@ -13,4 +13,11 @@ void write_character_dump(ang_file *fff);
  bool dump_save(const char *path);
  void do_cmd_change_name(void);
  
 +#ifdef __EMSCRIPTEN__
-+void web_format_property(char *buf, size_t len, int value, bool known, bool resistance);
++enum web_property_format { WEB_FLAG, WEB_RESISTANCE, WEB_MODIFIER };
++void web_format_property(char *buf, size_t len, int value, bool known, enum web_property_format kind);
 +void web_character_sheet(bool preview);
 +void web_download_character_dump(void);
 +#endif

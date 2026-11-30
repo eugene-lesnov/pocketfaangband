@@ -834,10 +834,10 @@ EM_JS(void, web_character_row, (int section, const char *label, const char *valu
 });
 
 EM_JS(void, web_character_stat_breakdown, (const char *base, int race_bonus, int class_bonus,
-        int equipment_bonus, const char *best), {
+        int equipment_bonus, const char *best, bool reduced), {
     const row = Module['characterSheet'].rows.at(-1);
     row.breakdown = { base: UTF8ToString(base).trim(), raceBonus: race_bonus, classBonus: class_bonus,
-        equipmentBonus: equipment_bonus, best: UTF8ToString(best).trim() };
+        equipmentBonus: equipment_bonus, best: UTF8ToString(best).trim(), reduced: !!reduced };
 });
 
 EM_JS(void, web_character_defense, (const char *group, const wchar_t *label, int length,
