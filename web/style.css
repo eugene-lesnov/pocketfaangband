@@ -1175,24 +1175,24 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 #victory-screen > p { max-width: 24ch; line-height: 1.5; }
 #outcome-summary { container-type: inline-size; padding: 0.875rem 0.75rem 0.5rem; }
 #outcome-banner:has(#outcome-art:not([hidden])) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    width: fit-content;
+    position: relative;
+    width: max-content;
     max-width: 100%;
     margin: 0 auto 0.5rem;
 }
 #outcome-art {
-    grid-area: 1 / 1;
     margin: 0;
     font: min(1rem, 2.55cqi)/1.08 var(--mono);
     font-variant-ligatures: none;
 }
 #outcome-art:not([hidden]) + h3 {
-    grid-area: 1 / 1;
-    width: 48%;
-    margin-left: 21%;
-    font-size: clamp(0.875rem, 5cqi, 1.25rem);
+    position: absolute;
+    top: 62%;
+    left: 21%;
+    width: 50%;
+    transform: translateY(-50%);
+    font-size: clamp(0.8125rem, 4cqi, 1rem);
+    line-height: 1.15;
     text-align: center;
 }
 #outcome-cause { margin-top: 0.65rem; color: inherit; overflow-wrap: anywhere; }
