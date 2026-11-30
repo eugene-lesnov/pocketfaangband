@@ -323,8 +323,8 @@ const quickSlotCommands = [useCommand, packCommand, ...extraCommands.filter(entr
 const panelTitles = { menu: "Menu", commands: "Commands", tiles: "Tiles", character: "Character",
     "touch-settings": "Touch settings" };
 const screenTitles = new Map([
-    ["aim", "Aim"], ["run-direction", "Run"], ["direction", "Direction"],
-    ["overview", "Full map"], ["locate", "Map sectors"], ["details", "Details"], ["help", "Help"], ["history", "Character history"],
+    ["aim", "Aim"], ["run-direction", "Run"], ["direction", "Direction"], ["locate", "Locate player on map"],
+    ["overview", "Full map"], ["details", "Details"], ["help", "Help"], ["history", "Character history"],
     ["birth-stats", "Point-based"], ["birth-roll", "Standard roller"],
     ["name", "Character name"], ["text", "Text entry"],
     ["key", "Key input"],
@@ -611,29 +611,33 @@ function zoomIndex(view) {
     return view.zoom ?? defaultZoom;
 }
 
+function canFitView(view) {
+    return (view === views.terminal && mode === "overview") || (view === views.target && mode === "locate");
+}
+
 function updateViewZoom(view) {
     const { viewport, gridElement, grid } = view;
     const levels = view === views.terminal ? scales : mapScales;
     const index = zoomIndex(view);
-    const fitted = Boolean(view.fit);
-    viewport.classList.toggle("fit-map", fitted);
-    zoomOut.disabled = fitted || (index === 0 && mode !== "locate");
-    if (!fitted) {
-        viewport.style.setProperty("--zoom", levels[index]);
-        zoomIn.disabled = index === levels.length - 1;
-        return;
+    const canFit = canFitView(view);
+    if (canFit) {
+        const { clientWidth, clientHeight } = viewport;
+        if (clientWidth <= 1 || clientHeight <= 1) return;
+        const key = `${clientWidth}/${clientHeight}/${grid.columns}/${grid.rows}/${gridElement.id}/${view.rendered.graphicsMode}`;
+        if (key !== view.fitKey) {
+            viewport.style.setProperty("--zoom", 1);
+            view.fitScale = Math.min((clientWidth - 1) / gridElement.offsetWidth,
+                (clientHeight - 1) / gridElement.offsetHeight, 1);
+            viewport.style.setProperty("--fit-scale", view.fitScale);
+            view.fitKey = key;
+        }
+        if (levels[index] <= view.fitScale) view.fit = true;
     }
-    const { clientWidth, clientHeight } = viewport;
-    if (clientWidth <= 1 || clientHeight <= 1) return;
-    const key = `${clientWidth}/${clientHeight}/${grid.columns}/${grid.rows}/${gridElement.id}/${view.rendered.graphicsMode}`;
-    viewport.style.setProperty("--zoom", 1);
-    if (key !== view.fitKey) {
-        view.fitScale = Math.min((clientWidth - 1) / gridElement.offsetWidth,
-            (clientHeight - 1) / gridElement.offsetHeight, 1);
-        view.fitKey = key;
-    }
-    viewport.style.setProperty("--fit-scale", view.fitScale);
-    zoomIn.disabled = false;
+    const fitted = canFit && view.fit;
+    viewport.classList.toggle("fit-map", Boolean(fitted));
+    viewport.style.setProperty("--zoom", fitted ? 1 : levels[index]);
+    zoomOut.disabled = fitted || (!canFit && index === 0);
+    zoomIn.disabled = !fitted && index === levels.length - 1;
 }
 
 function recenterView() {
@@ -642,16 +646,19 @@ function recenterView() {
 }
 
 function changeZoom(step) {
-    const fitted = activeView.fit;
+    const canFit = canFitView(activeView);
+    const fitted = canFit && activeView.fit;
     if (fitted && (step < 0 || activeView.fitScale === undefined)) return;
     const levels = activeView === views.terminal ? scales : mapScales;
-    const index = fitted ? levels.findIndex((scale) => scale > activeView.fitScale) - 1 : zoomIndex(activeView);
-    const next = Math.max(0, Math.min(levels.length - 1, index + step));
-    if (mode === "locate" && !fitted && step < 0 && (index === 0 || levels[next] <= activeView.fitScale)) {
+    const minimum = canFit ? levels.findIndex((scale) => scale > activeView.fitScale) : 0;
+    const index = fitted ? minimum - 1 : zoomIndex(activeView);
+    if (canFit && index + step < minimum) {
         activeView.fit = true;
+        activeView.viewport.scrollTo(0, 0);
         recenterView();
         return;
     }
+    const next = Math.max(0, Math.min(levels.length - 1, index + step));
     if (!fitted && next === index) return;
     activeView.fit = false;
     activeView.zoom = next;
@@ -1061,7 +1068,7 @@ function isTargeting() {
 }
 
 function isDirectionPrompt() {
-    return mode === "direction" || mode === "run-direction";
+    return mode === "direction" || mode === "run-direction" || mode === "locate";
 }
 
 function isOutcomeScreen() {
@@ -1168,8 +1175,8 @@ function updateMenuControls(disabled, choosing) {
 function updateDirectionPad(disabled, choosing, stopVisible, showKeyboard) {
     const command = mode === "command" && unavailableScreen.hidden;
     const selectable = isTargeting() || isDirectionPrompt();
-    views.target.viewport.classList.toggle("selectable", selectable);
-    const usingPad = !openPanel && (command || selectable || mode === "locate");
+    views.target.viewport.classList.toggle("selectable", selectable && mode !== "locate");
+    const usingPad = !openPanel && (command || selectable);
     const showPad = !choosing && !(command && showKeyboard) &&
         (usingPad || (playingGame && main.classList.contains("in-world")));
     setActions(directionPad, showPad, disabled || !usingPad || stopVisible);
@@ -1260,6 +1267,7 @@ function getConfirmAction(closesScreen) {
 }
 
 function getCancelLabel() {
+    if (mode === "locate") return "Back";
     if (mode === "confirm") return context.castWarning ? "Cancel" : "No";
     if (openPanel) return "Back";
     if (isTargeting() || isDirectionPrompt() ||
@@ -1278,7 +1286,7 @@ function updateTerminalControls({ disabled, outcome, resultChild, stopVisible, s
     terminalKeys.classList.toggle("results-controls", mode === "victory" || resultChild || mode === "retire");
 
     const aiming = mode === "aim";
-    const closesScreen = ["details", "character", "overview", "locate", "help"].includes(mode) || unavailable;
+    const closesScreen = ["details", "character", "overview", "help"].includes(mode) || unavailable;
     const selectedRow = menu?.rows.find((row) => row.index === menuCursor && row.enabled);
     const [key, label] = getConfirmAction(closesScreen);
     const directMenu = playingGame && mode === "menu" && !!menu;
@@ -1625,8 +1633,7 @@ function updateView(state = world, region = views.target.crop) {
     controls.removeAttribute("aria-labelledby");
     views.target.crop = region;
     activeView = context.list || (world && context.worldView) ? views.map :
-        (isTargeting() || isDirectionPrompt() || mode === "locate") && region ? views.target : views.terminal;
-    views.target.viewport.setAttribute("aria-label", mode === "locate" ? "Map sector" : "Targeting map");
+        (isTargeting() || isDirectionPrompt()) && region ? views.target : views.terminal;
 
     const { fullScreen, inGamePanel, intro, character, outcome } = updateScreenContents();
     const showViewport = !fullScreen && !openPanel && !menu;
@@ -2073,6 +2080,7 @@ function handleWorkerMessage({ data }) {
                 views.terminal.fitKey = undefined;
                 views.target.fit = data.mode === "locate";
                 views.target.fitKey = undefined;
+                views.target.viewport.setAttribute("aria-label", data.mode === "locate" ? "Map sector" : "Targeting map");
             }
             mode = data.mode;
             if (changed && keyboardOpen) {
@@ -3772,7 +3780,7 @@ let zoomDistance;
 let zoomViewport;
 
 function mapGestureViewport() {
-    return mode === "overview" ? views.terminal.viewport : mapViewport;
+    return canFitView(activeView) ? activeView.viewport : mapViewport;
 }
 
 document.addEventListener("touchstart", (event) => {
@@ -3804,7 +3812,7 @@ document.addEventListener("touchmove", (event) => {
     if (zoomDistance > 0) {
         const steps = Math.trunc(Math.log(distance / zoomDistance) / Math.log(zoomStepRatio));
         if (steps === 0) return;
-        if (mode === "overview") {
+        if (mode === "overview" && activeView.fit) {
             zoomDistance = steps > 0 && sendInput({ type: "key", code: keyCode("Escape") }) ?
                 undefined : distance;
             return;

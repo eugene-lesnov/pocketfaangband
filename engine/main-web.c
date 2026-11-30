@@ -2172,7 +2172,7 @@ EM_JS(void, request_input, (const char *mode, int x, int y, int width, int heigh
         if (modeName === "more") context.pausedMessages = Module['actionMessages'];
         else context.newMessages = true;
     }
-    if (player_x >= 0) context.player = { x: player_x, y: player_y };
+    if (player_x >= 0 || modeName === "locate") context.player = { x: player_x, y: player_y };
     context.worldView = !!world_view;
     Module['requestInput'](modeName, region, !!playing, context, menu, !!retry);
 });
