@@ -569,6 +569,7 @@ EM_JS(void, set_detail_text, (const wchar_t *text, const uint8_t *attrs, size_t 
     else if (target === "list") Module['listDetail'] = detail;
     else if (target === "trade") context.trade.description = detail;
     else if (target === "results") context.resultsList.description = detail;
+    else if (target === "ending") context.outcome.art = detail;
     else if (context?.monsterCell) context.detail = detail;
     else Module['inputContext'] = { detail };
 });
@@ -725,6 +726,16 @@ EM_JS(void, web_set_outcome, (const char *kind, const char *name, const char *ra
         cause: UTF8ToString(cause), timestamp,
     } };
 });
+
+EM_JS(void, set_victory_epilogue, (const char *epilogue), {
+    Module['inputContext'].outcome.epilogue = UTF8ToString(epilogue);
+});
+
+void web_set_victory_ending(const char *epilogue, textblock *art)
+{
+    set_victory_epilogue(epilogue);
+    if (textblock_length(art)) publish_details(art, "ending");
+}
 
 EM_JS(void, web_set_results_list, (const char *title), {
     Module['inputContext'] = { resultsList: { title: UTF8ToString(title), sections: [{ entries: [] }] } };

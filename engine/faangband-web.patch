@@ -4437,7 +4437,7 @@ index 078a7c9..d0e369f 100644
  	/* Set up the item list variables */
  	selection = 0;
 diff --git a/src/ui-death.c b/src/ui-death.c
-index e8fdf53..335cc55 100644
+index e8fdf53..b37d58f 100644
 --- a/src/ui-death.c
 +++ b/src/ui-death.c
 @@ -23,6 +23,11 @@
@@ -4452,15 +4452,110 @@ index e8fdf53..335cc55 100644
  #include "savefile.h"
  #include "store.h"
  #include "ui-death.h"
-@@ -35,6 +40,7 @@
+@@ -35,6 +40,40 @@
  #include "ui-score.h"
  #include "ui-spoil.h"
  
++struct victory_ending {
++	const char *picture;
++	const char *epilogue;
++};
++
++static const struct victory_ending *racial_victory_ending(void)
++{
++	static const struct victory_ending boat = { "boat.txt", "Sailed victorious to Aman." };
++	static const struct victory_ending tree = { "tree.txt", "Retired to Fangorn Forest." };
++	if (!player->total_winner) return NULL;
++	if (player_has(player, PF_ELVEN)) return &boat;
++	if (player_has(player, PF_WOODEN)) return &tree;
++	return NULL;
++}
++
++static void display_exit_picture(const char *name)
++{
++	char buf[1024];
++	path_build(buf, sizeof(buf), ANGBAND_DIR_SCREENS, name);
++	ang_file *fp = file_open(buf, MODE_READ, FTYPE_TEXT);
++	if (!fp) return;
++
++	while (file_getl(fp, buf, sizeof(buf))) {
++#ifdef __EMSCRIPTEN__
++		size_t len = strlen(buf);
++		while (len && buf[len - 1] == ' ') buf[--len] = '\0';
++#endif
++		text_out_e("%s", buf);
++		text_out("\n");
++	}
++	file_close(fp);
++}
++
 +#ifndef __EMSCRIPTEN__
  /**
   * Write formatted string `fmt` on line `y`, centred between points x1 and x2.
   */
-@@ -139,15 +145,21 @@ static void display_exit_screen(void)
+@@ -63,44 +102,18 @@ static void put_str_centred(int y, int x1, int x2, const char *fmt, ...)
+  */
+ static void display_exit_screen(void)
+ {
+-	ang_file *fp;
+-	char buf[1024];
+-	int line = 7, start = 8;
++	const struct victory_ending *ending = racial_victory_ending();
++	int line = 7, start = ending ? 12 : 8;
+ 	time_t death_time = (time_t)0;
+-	bool boat = player->total_winner && player_has(player, PF_ELVEN);
+-	bool tree = player->total_winner && player_has(player, PF_WOODEN);
+ 	bool retired = streq(player->died_from, "Retiring");
++	const char *picture = retired ? "retire.txt" : "dead.txt";
+ 	struct level *lev = &world->levels[player->place];
+ 
+ 
+ 	Term_clear();
+ 	(void)time(&death_time);
+ 
+-	/* Build the filename */
+-	if (tree) {
+-		path_build(buf, sizeof(buf), ANGBAND_DIR_SCREENS, "tree.txt");
+-		start = 12;
+-	} else if (boat) {
+-		path_build(buf, sizeof(buf), ANGBAND_DIR_SCREENS, "boat.txt");
+-		start = 12;
+-	} else if (retired) {
+-		path_build(buf, sizeof(buf), ANGBAND_DIR_SCREENS, "retire.txt");
+-	} else {
+-		path_build(buf, sizeof(buf), ANGBAND_DIR_SCREENS, "dead.txt");
+-	}
+-
+-	/* Open the background picture */
+-	fp = file_open(buf, MODE_READ, FTYPE_TEXT);
+-
+-	if (fp) {
+-		/* Dump the file to the screen */
+-		while (file_getl(fp, buf, sizeof(buf))) {
+-			text_out_e("%s", buf);
+-			text_out("\n");
+-		}
+-
+-		file_close(fp);
+-	}
++	display_exit_picture(ending ? ending->picture : picture);
+ 
+ 	put_str_centred(line++, start, start+31, "%s", player->full_name);
+ 	put_str_centred(line++, start, start+31, "the");
+@@ -115,10 +128,8 @@ static void display_exit_screen(void)
+ 	put_str_centred(line++, start, start+31, "Level: %d", (int)player->lev);
+ 	put_str_centred(line++, start, start+31, "Exp: %d", (int)player->exp);
+ 	put_str_centred(line++, start, start+31, "AU: %d", (int)player->au);
+-	if (boat) {
+-		put_str_centred(line++, start, start+31, "Sailed victorious to Aman.");
+-	} else if (tree) {
+-		put_str_centred(line++,start, start+31, "Retired to Fangorn Forest.");
++	if (ending) {
++		put_str_centred(line++, start, start+31, "%s", ending->epilogue);
+ 	} else if (retired) {
+ 		put_str_centred(line++, 8, 8+31, "Retired in %s %d.",
+ 						locality_name(lev->locality), lev->depth);
+@@ -139,15 +150,21 @@ static void display_exit_screen(void)
  }
  
  
@@ -4485,7 +4580,7 @@ index e8fdf53..335cc55 100644
  	/* Clear last line */
  	clear_from(15);
  
-@@ -179,35 +191,21 @@ static char *get_personalized_string(uint8_t choice)
+@@ -179,35 +196,21 @@ static char *get_personalized_string(uint8_t choice)
  		break;
  	}
  
@@ -4530,7 +4625,7 @@ index e8fdf53..335cc55 100644
  
  }
  
-@@ -289,6 +287,12 @@ static void make_bones(void)
+@@ -289,6 +292,12 @@ static void make_bones(void)
  	file_putf(fp, "%d\n", player->race->ridx);
  	file_putf(fp, "%d\n", player->class->cidx);
  
@@ -4543,7 +4638,7 @@ index e8fdf53..335cc55 100644
  	/* Clear screen */
  	Term_clear();
  
-@@ -340,6 +344,8 @@ static void make_bones(void)
+@@ -340,6 +349,8 @@ static void make_bones(void)
  		}
  	}
  
@@ -4552,7 +4647,7 @@ index e8fdf53..335cc55 100644
  	/* If requested, get the personalized string, and write it and
  	 * info on how it should be used in the bones file.  Otherwise,
  	 * indicate the absence of such a string. */
-@@ -356,8 +362,12 @@ static void make_bones(void)
+@@ -356,8 +367,12 @@ static void make_bones(void)
  
  	/* Close and save the Bones file */
  	file_close(fp);
@@ -4565,7 +4660,7 @@ index e8fdf53..335cc55 100644
  /**
   * Display the winner crown
   */
-@@ -401,11 +411,69 @@ static void display_winner(void)
+@@ -401,11 +416,69 @@ static void display_winner(void)
  }
  
  
@@ -4635,7 +4730,7 @@ index e8fdf53..335cc55 100644
  	char buf[1024];
  	char ftmp[80];
  
-@@ -430,6 +498,7 @@ static void death_file(const char *title, int row)
+@@ -430,6 +503,7 @@ static void death_file(const char *title, int row)
  		/* Flush messages */
  		event_signal(EVENT_MESSAGE_FLUSH);
  	}
@@ -4643,7 +4738,7 @@ index e8fdf53..335cc55 100644
  }
  
  /**
-@@ -437,6 +506,13 @@ static void death_file(const char *title, int row)
+@@ -437,6 +511,13 @@ static void death_file(const char *title, int row)
   */
  static void death_info(const char *title, int row)
  {
@@ -4657,7 +4752,7 @@ index e8fdf53..335cc55 100644
  	struct store *home = store_home(player);
  
  	screen_save();
-@@ -520,6 +596,7 @@ static void death_info(const char *title, int row)
+@@ -520,6 +601,7 @@ static void death_info(const char *title, int row)
  	}
  
  	screen_load();
@@ -4665,7 +4760,7 @@ index e8fdf53..335cc55 100644
  }
  
  /**
-@@ -527,9 +604,15 @@ static void death_info(const char *title, int row)
+@@ -527,9 +609,15 @@ static void death_info(const char *title, int row)
   */
  static void death_messages(const char *title, int row)
  {
@@ -4681,7 +4776,7 @@ index e8fdf53..335cc55 100644
  }
  
  /**
-@@ -537,9 +620,27 @@ static void death_messages(const char *title, int row)
+@@ -537,9 +625,27 @@ static void death_messages(const char *title, int row)
   */
  static void death_scores(const char *title, int row)
  {
@@ -4709,7 +4804,7 @@ index e8fdf53..335cc55 100644
  }
  
  /**
-@@ -550,6 +651,14 @@ static void death_examine(const char *title, int row)
+@@ -550,6 +656,14 @@ static void death_examine(const char *title, int row)
  	struct object *obj;
  	const char *q, *s;
  
@@ -4724,7 +4819,7 @@ index e8fdf53..335cc55 100644
  	/* Get an item */
  	q = "Examine which item? ";
  	s = "You have nothing to examine.";
-@@ -586,6 +695,7 @@ static void death_spoilers(const char *title, int row)
+@@ -586,6 +700,7 @@ static void death_spoilers(const char *title, int row)
  	do_cmd_spoilers();
  }
  
@@ -4732,7 +4827,7 @@ index e8fdf53..335cc55 100644
  /***
   * Menu command: start a new game
   */
-@@ -593,6 +703,7 @@ static void death_new_game(const char *title, int row)
+@@ -593,6 +708,7 @@ static void death_new_game(const char *title, int row)
  {
      play_again = get_check("Start a new game? ");
  }
@@ -4740,7 +4835,7 @@ index e8fdf53..335cc55 100644
  
  /**
   * Menu structures for the death menu. Note that Quit must always be the
-@@ -600,19 +711,44 @@ static void death_new_game(const char *title, int row)
+@@ -600,19 +716,62 @@ static void death_new_game(const char *title, int row)
   */
  static menu_action death_actions[] =
  {
@@ -4771,10 +4866,28 @@ index e8fdf53..335cc55 100644
  
  
 +#ifdef __EMSCRIPTEN__
++static textblock *web_ending_art;
++
++static void web_ending_text_out(uint8_t attr, const char *text)
++{
++	textblock_append_c(web_ending_art, attr, "%s", text);
++}
++
 +static void web_render_death(struct menu *menu)
 +{
++	const struct victory_ending *ending = racial_victory_ending();
 +	web_set_menu(menu, menu->cursor, NULL);
 +	web_exit_summary();
++	if (ending) {
++		void (*previous_hook)(uint8_t, const char *) = text_out_hook;
++		web_ending_art = textblock_new();
++		text_out_hook = web_ending_text_out;
++		display_exit_picture(ending->picture);
++		text_out_hook = previous_hook;
++		web_set_victory_ending(ending->epilogue, web_ending_art);
++		textblock_free(web_ending_art);
++		web_ending_art = NULL;
++	}
 +	for (size_t i = 0; i < N_ELEMENTS(death_actions); i++) {
 +		const menu_action *action = &death_actions[i];
 +		web_add_menu_row(i, action->name, NULL, NULL, action->tag, true);
@@ -4785,7 +4898,7 @@ index e8fdf53..335cc55 100644
  /**
   * Handle character death
   */
-@@ -625,6 +761,17 @@ void death_screen(void)
+@@ -625,6 +784,17 @@ void death_screen(void)
  	/* Dump bones file */
  	make_bones();
  
@@ -4803,7 +4916,7 @@ index e8fdf53..335cc55 100644
  	/* Winner */
  	if (player->total_winner)
  	{
-@@ -633,6 +780,7 @@ void death_screen(void)
+@@ -633,6 +803,7 @@ void death_screen(void)
  
  	/* Tombstone/retiring */
  	display_exit_screen();
@@ -4811,7 +4924,7 @@ index e8fdf53..335cc55 100644
  
  	/* Flush all input and output */
  	event_signal(EVENT_INPUT_FLUSH);
-@@ -643,6 +791,9 @@ void death_screen(void)
+@@ -643,6 +814,9 @@ void death_screen(void)
  			N_ELEMENTS(death_actions));
  
  	death_menu->flags = MN_CASELESS_TAGS;
@@ -4821,7 +4934,7 @@ index e8fdf53..335cc55 100644
  
  	menu_layout(death_menu, &area);
  
-@@ -656,7 +807,15 @@ void death_screen(void)
+@@ -656,7 +830,15 @@ void death_screen(void)
  		}
  		else if (e.type == EVT_SELECT)
  		{
@@ -6778,10 +6891,10 @@ index 516b0d7..e34d3c4 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..5188716 100644
+index 1182f0e..12fdf0a 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,156 @@
+@@ -24,6 +24,157 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -6866,6 +6979,7 @@ index 1182f0e..5188716 100644
 +void web_set_outcome(const char *kind, const char *name, const char *race,
 +	const char *class_name, int level, const char *place, int32_t exp, int32_t gold,
 +	const char *cause, double timestamp);
++void web_set_victory_ending(const char *epilogue, struct textblock *art);
 +void web_set_results_list(const char *title);
 +void web_add_results_section(const char *title);
 +void web_add_results_entry(const char *text, const char *detail, bool highlighted);
@@ -6938,7 +7052,7 @@ index 1182f0e..5188716 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +217,10 @@ struct command_list
+@@ -67,6 +218,10 @@ struct command_list
  	int keymap;
  };
  
@@ -6949,7 +7063,7 @@ index 1182f0e..5188716 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +258,7 @@ ui_event inkey_m(void);
+@@ -104,6 +259,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -6957,7 +7071,7 @@ index 1182f0e..5188716 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +269,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +270,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);

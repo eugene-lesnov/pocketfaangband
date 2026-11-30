@@ -164,6 +164,7 @@ const victoryScreen = document.querySelector("#victory-screen");
 const victoryName = document.querySelector("#victory-name");
 const victoryClass = document.querySelector("#victory-class");
 const outcomeSummary = document.querySelector("#outcome-summary");
+const outcomeArt = document.querySelector("#outcome-art");
 const outcomeName = document.querySelector("#outcome-name");
 const outcomeClass = document.querySelector("#outcome-class");
 const outcomeCause = document.querySelector("#outcome-cause");
@@ -808,16 +809,18 @@ const resultNumber = new Intl.NumberFormat("en");
 const resultDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 const outcomeTitles = { dead: "Character died", retired: "Character retired", victory: "Victory summary" };
 
-function renderOutcome({ kind, name, race, className, level, place, exp, gold, cause, timestamp }) {
+function renderOutcome({ kind, name, race, className, level, place, exp, gold, cause, timestamp, epilogue, art }) {
     const identity = `${race} ${className} · Level ${level}`;
     if (mode === "victory") {
         victoryName.textContent = name;
         victoryClass.textContent = identity;
         return;
     }
-    outcomeName.textContent = name;
+    outcomeArt.hidden = !art;
+    renderDescription(outcomeArt, art ?? "");
+    outcomeName.textContent = epilogue ? `${name} the Magnificent` : name;
     outcomeClass.textContent = identity;
-    outcomeCause.textContent = kind === "victory" ? "Retired after defeating Morgoth." :
+    outcomeCause.textContent = kind === "victory" ? epilogue ?? "Retired after defeating Morgoth." :
         kind === "retired" ? "Retired from adventuring." : `Killed by ${cause}.`;
     outcomeStats.replaceChildren(characterRows([
         { label: "Location", value: place },
