@@ -6725,10 +6725,10 @@ index 516b0d7..e34d3c4 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..374a7bc 100644
+index 1182f0e..26335a8 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,151 @@
+@@ -24,6 +24,154 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -6746,6 +6746,8 @@ index 1182f0e..374a7bc 100644
 +
 +enum web_input_mode web_set_input_mode(enum web_input_mode mode);
 +struct menu;
++struct monster;
++struct monster_lore;
 +struct store;
 +char web_choose_shape_action(const char *verb);
 +bool web_quick_action(int key);
@@ -6780,6 +6782,7 @@ index 1182f0e..374a7bc 100644
 +void web_set_direction_center(bool available);
 +void web_set_target_options(bool free_aim, int count, bool can_select,
 +	bool can_inspect, bool attack);
++void web_show_monster_details(const struct monster *mon, const struct monster_lore *lore);
 +enum { WEB_MAP_TERM = 6 };
 +enum web_map_gesture { WEB_MAP_TAP, WEB_MAP_HOLD, WEB_MAP_REPEAT, WEB_MAP_INSPECT,
 +	WEB_MAP_MOUSE_TAP, WEB_MAP_MOUSE_REPEAT };
@@ -6880,7 +6883,7 @@ index 1182f0e..374a7bc 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +212,10 @@ struct command_list
+@@ -67,6 +215,10 @@ struct command_list
  	int keymap;
  };
  
@@ -6891,7 +6894,7 @@ index 1182f0e..374a7bc 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +253,7 @@ ui_event inkey_m(void);
+@@ -104,6 +256,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -6899,7 +6902,7 @@ index 1182f0e..374a7bc 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +264,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +267,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -10799,7 +10802,7 @@ index 514c73e..1244bdd 100644
  	/* Load the screen */
  	screen_load();
 diff --git a/src/ui-target.c b/src/ui-target.c
-index 4827b5d..dcd74fb 100644
+index 4827b5d..a7ec37e 100644
 --- a/src/ui-target.c
 +++ b/src/ui-target.c
 @@ -39,6 +39,9 @@
@@ -10837,20 +10840,22 @@ index 4827b5d..dcd74fb 100644
  
  	/* Stop on everything but "return" */
  	return auxst->press.key.code != KC_ENTER;
-@@ -547,7 +559,12 @@ static bool aux_monster(struct chunk *c, struct player *p,
+@@ -546,8 +558,14 @@ static bool aux_monster(struct chunk *c, struct player *p,
+ 	while (1) {
  		/* Recall or target */
  		if (recall) {
- 			lore_show_interactive(mon->race, lore);
 +#ifdef __EMSCRIPTEN__
++			web_show_monster_details(mon, lore);
 +			recall = false;
 +			continue;
 +#else
+ 			lore_show_interactive(mon->race, lore);
  			auxst->press = inkey_m();
 +#endif
  		} else {
  			char buf[80];
  
-@@ -757,6 +774,29 @@ static bool aux_trap(struct chunk *c, struct player *p,
+@@ -757,6 +775,29 @@ static bool aux_trap(struct chunk *c, struct player *p,
  	return true;
  }
  
@@ -10880,7 +10885,7 @@ index 4827b5d..dcd74fb 100644
  /**
   * Help target_set_interactive_aux():  handle objects.
   */
-@@ -820,6 +860,9 @@ static bool aux_object(struct chunk *c, struct player *p,
+@@ -820,6 +861,9 @@ static bool aux_object(struct chunk *c, struct player *p,
  					auxst->grid.y)
  					|| (auxst->press.type == EVT_KBRD
  					&& auxst->press.key.code == 'r')) {
@@ -10890,7 +10895,7 @@ index 4827b5d..dcd74fb 100644
  				int pos;
  				while (1) {
  					/* Save screen */
-@@ -853,6 +896,7 @@ static bool aux_object(struct chunk *c, struct player *p,
+@@ -853,6 +897,7 @@ static bool aux_object(struct chunk *c, struct player *p,
  					}
  					break;
  				}
@@ -10898,7 +10903,7 @@ index 4827b5d..dcd74fb 100644
  
  				/*
  				 * Now that the user's done with the display
-@@ -1341,8 +1385,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1341,8 +1386,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  					player->grid.y, player->grid.x);
  
  		/* Describe and Prompt */
@@ -10924,7 +10929,7 @@ index 4827b5d..dcd74fb 100644
  
  		/* Remove the path */
  		if (path_drawn) load_path(path_n, path_g, path_char, path_attr);
-@@ -1391,11 +1452,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1391,11 +1453,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			}
  			done = true;
  
@@ -10942,7 +10947,7 @@ index 4827b5d..dcd74fb 100644
  			/* If they clicked on an edge of the map, drag the cursor further
  			   to trigger a panel scroll */
  			if (press.mouse.y <= 1) {
-@@ -1407,6 +1473,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1407,6 +1474,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			} else if (press.mouse.x >= Term->wid - 2) {
  				x++;
  			}
