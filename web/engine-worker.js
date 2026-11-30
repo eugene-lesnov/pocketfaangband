@@ -313,11 +313,11 @@ async function play(afterRun) {
             self.postMessage({ type: "save-deleted", slot: path.split("/").pop() });
             return 1;
         },
-        async persistProfile(saved, outcome, automatic) {
+        async persistProfile(saved, outcome, automatic, loreSaved) {
             let ok = false;
             if (saved) {
                 if (!retryingCheckpoint) self.postMessage({ type: "saving", outcome, automatic });
-                ok = await game.syncProfile();
+                ok = (await game.syncProfile()) && loreSaved;
                 if (ok) {
                     backgroundSavePending = false;
                     if (!outcome) preferredSaveSlot = game.saveSlot;
