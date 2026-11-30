@@ -363,6 +363,9 @@ async function play(afterRun) {
         throw new Error("Could not open the FAangband profile.");
     }
     game.callMain([afterRun === "new-game" ? "-n" : "-c", "-uPLAYER"]);
+    if (game.Asyncify.currData) {
+        await Promise.race([exited, game.Asyncify.whenDone()]);
+    }
     return exited;
 }
 
