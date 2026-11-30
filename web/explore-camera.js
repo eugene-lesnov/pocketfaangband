@@ -67,14 +67,12 @@ function placeArrow(button, target, screen, controls, protectedCells) {
         }
         if (best) break;
     }
-    if (!best) {
-        button.hidden = true;
-        return;
-    }
+    if (!best) return false;
     button.style.left = `${start.left + best.x}px`;
     button.style.top = `${start.top + best.y}px`;
     button.dataset.edge = best.edge;
     button.querySelector("svg").style.transform = `rotate(${Math.atan2(-best.y, -best.x)}rad)`;
+    return true;
 }
 
 export class ExploreCamera {
@@ -84,16 +82,16 @@ export class ExploreCamera {
         this.reset();
         button.addEventListener("click", () => {
             if (button.hidden) return;
-            this.reveal = this.target;
-            this.first = this.target + 1;
+            this.lastRevealed = this.target;
+            this.framed = false;
             draw();
         });
     }
 
     reset() {
         this.framed = false;
-        this.first = 0;
-        this.reveal = undefined;
+        this.lastRevealed = undefined;
+        this.target = undefined;
         this.button.hidden = true;
     }
 
@@ -113,20 +111,19 @@ export class ExploreCamera {
             return rect(Math.floor(left), Math.floor(top), Math.ceil(left + width), Math.ceil(top + height));
         };
         const hero = cellRect(view.frame.player.x, view.frame.player.y);
-        const marks = [...discoveries].map(index => cellRect(index % grid.columns, Math.floor(index / grid.columns)));
+        const indices = [...discoveries];
+        const marks = indices.map(index => cellRect(index % grid.columns, Math.floor(index / grid.columns)));
         const cells = [hero, ...marks];
-        let focus = this.framed ? [] : cells;
-        if (marks[this.reveal]) focus = [marks[this.reveal]];
-        this.framed = true;
-        this.reveal = undefined;
-        if (focus.some(cell => !visible(cell, screen, boxes))) {
+        const lastIndex = indices.indexOf(this.lastRevealed);
+        const focus = lastIndex < 0 ? cells : [marks[lastIndex]];
+        if (!this.framed && focus.some(cell => !visible(cell, screen, boxes))) {
             const marginX = Math.ceil(width), marginY = Math.ceil(height);
             const padded = rect(marginX, marginY, screen.right - marginX, screen.bottom - marginY);
             const beforeX = viewport.scrollLeft, beforeY = viewport.scrollTop;
             const limits = rect(beforeX + screen.right - viewport.scrollWidth,
                 beforeY + screen.bottom - viewport.scrollHeight, beforeX, beforeY);
             const offset = nearestOffset(focus, padded, boxes, limits) ?? nearestOffset(focus, screen, boxes, limits) ??
-                nearestOffset([hero], screen, boxes, limits);
+                (lastIndex < 0 ? nearestOffset([hero], screen, boxes, limits) : undefined);
             if (offset && (offset.x || offset.y)) {
                 viewport.scrollBy(-offset.x, -offset.y);
                 const dx = beforeX - viewport.scrollLeft, dy = beforeY - viewport.scrollTop;
@@ -138,13 +135,19 @@ export class ExploreCamera {
                 }
             }
         }
-        for (let i = 0; i < marks.length; i++) {
-            const index = (this.first + i) % marks.length;
+        this.framed = true;
+        for (let offset = 1; offset <= marks.length; offset++) {
+            const index = (lastIndex + offset) % marks.length;
             if (visible(marks[index], screen, boxes)) continue;
-            placeArrow(this.button, marks[index], screen, boxes, cells.filter(cell => visible(cell, screen, boxes)));
-            this.target = index;
-            return;
+            const protectedCells = cells.filter(cell => visible(cell, screen, boxes));
+            if (placeArrow(this.button, marks[index], screen, boxes, protectedCells)) {
+                this.target = indices[index];
+                return;
+            }
+            break;
         }
+        if (document.activeElement === this.button) viewport.focus({ preventScroll: true });
+        this.target = undefined;
         this.button.hidden = true;
     }
 }
