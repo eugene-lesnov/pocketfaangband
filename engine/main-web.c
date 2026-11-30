@@ -1994,6 +1994,12 @@ static bool queue_map_command(cmd_code command, struct loc grid)
     return true;
 }
 
+static bool map_walk_terrain(struct chunk *known, struct loc grid)
+{
+    return square_isknownpassable(known, grid) && !square_isinteresting(known, grid) &&
+        !square_isdamaging(known, grid) && !square_isfall(known, grid);
+}
+
 bool web_map_cell(int x, int y, int gesture)
 {
     struct loc grid = web_map_grid(x, y);
@@ -2019,7 +2025,7 @@ bool web_map_cell(int x, int y, int gesture)
         direct_move = false;
     }
     if (direct_move && adjacent && square_in_bounds_fully(cave, grid) &&
-            !player->timed[TMD_IMAGE] && !mon && !count && square_isfloor(known, grid) &&
+            !player->timed[TMD_IMAGE] && !mon && !count && map_walk_terrain(known, grid) &&
             !has_visible_non_monster_trap(known, grid)) {
         return queue_map_command(CMD_WALK, grid);
     }
