@@ -1,8 +1,8 @@
 diff --git a/docs/command.rst b/docs/command.rst
-index 8e4f3b3..0e62139 100644
+index 8e4f3b3..dfa96e9 100644
 --- a/docs/command.rst
 +++ b/docs/command.rst
-@@ -141,6 +141,34 @@ Go down staircase or along a path (``>``)
+@@ -141,6 +141,35 @@ Go down staircase or along a path (``>``)
    will take you on a path to a more dangerous level. See "Go Up Staircase" for
    more info. This command takes some energy.
  
@@ -11,10 +11,11 @@ index 8e4f3b3..0e62139 100644
 +  by ``&``), then follows known routes to unexplored parts of the level.
 +  You can cross glyphs of warding, pick locks, and dig through impassable
 +  rubble when you have a chance to clear it. After twenty failed attempts
-+  to clear impassable rubble or ten to pick a lock or disarm a trap,
-+  exploration skips that obstacle until you start exploring again.
-+  Routes avoid damaging terrain, falls, and webs. If no safe route remains,
-+  you try to disarm known traps that block further exploration.
++  to clear impassable rubble or ten to pick a lock, exploration skips that
++  obstacle until you start exploring again. Routes avoid damaging terrain,
++  falls, and webs. Newly discovered traps appear on the map as you continue.
++  Exploration goes around traps that can affect you. If further exploration
++  would require disarming a trap, you stop next to it.
 +
 +  Exploration heads for known treasure and items you would automatically
 +  pick up when they are within ten extra movement turns of the nearest
@@ -23,7 +24,7 @@ index 8e4f3b3..0e62139 100644
 +  limits such as ``=g5``. Ignored items are skipped.
 +
 +  Exploration stops when you notice a monster, staircase, wilderness path,
-+  trap, secret door, or other new item of interest. One message describes
++  secret door, or other new item of interest. One message describes
 +  the discoveries and gives their positions relative to you, using the same
 +  coordinates as Look. If you notice three or more things at once, the
 +  message describes one (a monster if present) and counts the others.
@@ -249,7 +250,7 @@ index 12be9ba..a555977 100644
    #    Check time                      ^c   (special - break)
    $    Move house                      ^d   Ignore an item
 diff --git a/src/Makefile.inc b/src/Makefile.inc
-index 93b67e9..6aacd7e 100644
+index 93b67e9..5ffa52b 100644
 --- a/src/Makefile.inc
 +++ b/src/Makefile.inc
 @@ -746,7 +746,7 @@ depgen:
@@ -270,6 +271,15 @@ index 93b67e9..6aacd7e 100644
   list-mon-timed.h mon-blows.h list-mon-temp-flags.h list-mon-race-flags.h \
   list-mon-spells.h list-room-flags.h init.h datafile.h parser.h \
   list-parser-errors.h obj-chest.h obj-gear.h list-equip-slots.h \
+@@ -1182,7 +1182,7 @@ depgen:
+  mon-predicate.h mon-timed.h list-mon-timed.h mon-blows.h \
+  list-mon-temp-flags.h list-mon-race-flags.h list-mon-spells.h \
+  mon-attack.h mon-util.h mon-msg.h list-mon-message.h obj-knowledge.h \
+- player-quest.h player-timed.h list-player-timed.h player-util.h trap.h \
++ player-path.h player-quest.h player-timed.h list-player-timed.h player-util.h trap.h \
+  list-trap-flags.h ui-input.h ui-event.h ui-term.h ui-menu.h ui-output.h \
+  z-textblock.h
+ ./ui-birth.o: ui-birth.c angband.h h-basic.h z-bitflag.h z-form.h z-virt.h \
 diff --git a/src/cave-square.c b/src/cave-square.c
 index 70f1069..2c666e1 100644
 --- a/src/cave-square.c
@@ -312,7 +322,7 @@ index d09e0ed..913d42d 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..6586b6e 100644
+index 626df6b..004a2cd 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -393,7 +403,7 @@ index 626df6b..6586b6e 100644
  	do_cmd_alter_aux(dir);
  }
  
-@@ -1300,14 +1320,48 @@ void move_player(int dir, bool disarm)
+@@ -1300,26 +1320,52 @@ void move_player(int dir, bool disarm)
  	/* Many things can happen on movement */
  	if (m_idx > 0) {
  		/* Attack monsters */
@@ -415,15 +425,6 @@ index 626df6b..6586b6e 100644
  			py_attack(player, grid);
  		}
 +	} else if (player->upkeep->exploring && square_isknown(cave, grid) &&
-+			trap && !trapsafe && square_isdisarmabletrap(player->cave, grid)) {
-+		struct square *known = &player->cave->squares[grid.y][grid.x];
-+
-+		player->upkeep->energy_use = z_info->move_energy;
-+		if (do_cmd_disarm_aux(grid))
-+			++known->explore_failures;
-+		/* Setting off the trap disturbs the player even if the trap disappears. */
-+		player->upkeep->explore_short_delay = player->upkeep->exploring;
-+	} else if (player->upkeep->exploring && square_isknown(cave, grid) &&
 +			(door || (square_isrubble(player->cave, grid) &&
 +			square_isrubble(cave, grid) && !square_ispassable(cave, grid)))) {
 +		struct square *known = &player->cave->squares[grid.y][grid.x];
@@ -442,17 +443,14 @@ index 626df6b..6586b6e 100644
  	} else if (((trap && disarm) || door) && square_isknown(cave, grid)) {
  		/* Auto-repeat if not already repeating */
  		if (cmd_get_nrepeats() == 0)
-@@ -1315,11 +1369,16 @@ void move_player(int dir, bool disarm)
+ 			cmd_set_repeat(99);
  		do_cmd_alter_aux(dir);
- 	} else if (trap && player->upkeep->running && !trapsafe) {
- 		/* Stop running before known traps */
--		disturb(player);
-+		if (player->upkeep->exploring && square_isseen(cave, grid)) {
-+			msg("A known trap blocks the way.");
-+			disturb_with_message(player, DISTURB_AFTER_MESSAGE);
-+		} else {
-+			disturb(player);
-+		}
+-	} else if (trap && player->upkeep->running && !trapsafe) {
+-		/* Stop running before known traps */
++	} else if (trap && player->upkeep->running && !trapsafe &&
++			!player->upkeep->exploring) {
++		/* Explore checks individual known traps when choosing each step. */
+ 		disturb(player);
  		/* No move made so no energy spent. */
  		player->upkeep->energy_use = 0;
  	} else if (!square_ispassable(cave, grid)) {
@@ -461,7 +459,7 @@ index 626df6b..6586b6e 100644
  
  		/* Notice unknown obstacles, mention known obstacles */
  		if (!square_isknown(cave, grid)) {
-@@ -1379,7 +1438,9 @@ void move_player(int dir, bool disarm)
+@@ -1379,7 +1425,9 @@ void move_player(int dir, bool disarm)
  		if (player->upkeep->running
  				&& !player->upkeep->running_firststep
  				&& old_dtrap && !new_dtrap) {
@@ -472,7 +470,7 @@ index 626df6b..6586b6e 100644
  			/* No move made so no energy spent. */
  			player->upkeep->energy_use = 0;
  			return;
-@@ -1400,14 +1461,15 @@ void move_player(int dir, bool disarm)
+@@ -1400,14 +1448,15 @@ void move_player(int dir, bool disarm)
  			 * third of hp.
  			 */
  			if (player->upkeep->running && dam_taken) {
@@ -495,7 +493,7 @@ index 626df6b..6586b6e 100644
  			}
  		}
  
-@@ -1724,54 +1786,133 @@ void do_cmd_navigate_up(struct command *cmd)
+@@ -1724,54 +1773,133 @@ void do_cmd_navigate_up(struct command *cmd)
  	msg("No known path to upstairs.");
  }
  
@@ -655,7 +653,7 @@ index 626df6b..6586b6e 100644
  }
  
  
-@@ -1825,12 +1966,11 @@ void do_cmd_hold(struct command *cmd)
+@@ -1825,12 +1953,11 @@ void do_cmd_hold(struct command *cmd)
  			return;
  		}
  		disturb(player);
@@ -673,7 +671,7 @@ index 626df6b..6586b6e 100644
  
  		/* Turn will be taken exiting the shop */
  		player->upkeep->energy_use = 0;
-@@ -1868,8 +2008,6 @@ void do_cmd_rest(struct command *cmd)
+@@ -1868,8 +1995,6 @@ void do_cmd_rest(struct command *cmd)
  
  	/* Do some upkeep on the first turn of rest */
  	if (!player_is_resting(player)) {
@@ -682,7 +680,7 @@ index 626df6b..6586b6e 100644
  		/* If a number of turns was entered, remember it */
  		if (n > 1)
  			player_set_resting_repeat_count(player, n);
-@@ -1878,17 +2016,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1878,17 +2003,9 @@ void do_cmd_rest(struct command *cmd)
  			n = player_get_resting_repeat_count(player);
  	}
  
@@ -701,7 +699,7 @@ index 626df6b..6586b6e 100644
  	/* Prepare to continue, or cancel and clean up */
  	if (player_resting_count(player) > 0) {
  		cmdq_push(CMD_REST);
-@@ -2033,6 +2163,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2033,6 +2150,7 @@ void do_cmd_mon_command(struct command *cmd)
  	struct monster_lore *lore = NULL;
  	char m_name[80];
  
@@ -709,7 +707,7 @@ index 626df6b..6586b6e 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2056,7 +2187,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2056,7 +2174,7 @@ void do_cmd_mon_command(struct command *cmd)
  
  			/* Choose a target monster */
  			target_set_monster(NULL);
@@ -2274,7 +2272,7 @@ index 9a92a4d..b856ea9 100644
  			if (state->stat_ind[STAT_STR] < cutoff) {
  				state->shield_on_back = true;
 diff --git a/src/player-path.c b/src/player-path.c
-index c356caf..40949c7 100644
+index c356caf..cbdadc1 100644
 --- a/src/player-path.c
 +++ b/src/player-path.c
 @@ -74,6 +74,7 @@ struct pfdistances_patched {
@@ -2285,21 +2283,39 @@ index c356caf..40949c7 100644
  
  /**
   * Determine whether a grid is OK for the pathfinder to check
-@@ -120,6 +121,78 @@ static bool is_valid_pf(struct player *p, struct loc grid, bool only_known,
+@@ -120,6 +121,95 @@ static bool is_valid_pf(struct player *p, struct loc grid, bool only_known,
  	return false;
  }
  
 +static const struct trap *explore_blocking_trap(struct player *p, struct loc grid)
 +{
-+	const struct trap *trap;
++	const struct trap *trap, *blocker = NULL;
 +
 +	for (trap = square_trap(p->cave, grid); trap; trap = trap->next) {
-+		if (trf_has(trap->flags, TRF_VISIBLE) &&
-+				(trf_has(trap->flags, TRF_WEB) ||
-+				 (trf_has(trap->flags, TRF_TRAP) && !player_is_trapsafe(p))))
-+			return trap;
++		if (!trf_has(trap->flags, TRF_VISIBLE)) continue;
++		if (trf_has(trap->flags, TRF_WEB)) return trap;
++		if (trf_has(trap->flags, TRF_TRAP) && !trap->timeout && !player_is_trapsafe(p))
++			blocker = trap;
 +	}
-+	return NULL;
++	return blocker;
++}
++
++void explore_avoid_trap(struct player *p, struct loc trap_grid)
++{
++	struct player_upkeep *upkeep = p->upkeep;
++	struct loc grid = upkeep->path_dest;
++
++	if (!upkeep->exploring || !upkeep->steps || !explore_blocking_trap(p, trap_grid))
++		return;
++
++	/* A move can reveal a trap before its step is removed from the path. */
++	for (int i = 0; i < upkeep->step_count; ++i) {
++		if (loc_eq(grid, trap_grid)) {
++			upkeep->step_count = 0;
++			return;
++		}
++		grid = loc_diff(grid, ddgrid[upkeep->steps[i]]);
++	}
 +}
 +
 +static bool explore_wants_pickup(const struct player *p, const struct object *known)
@@ -2330,12 +2346,11 @@ index c356caf..40949c7 100644
 +	if (!is_valid_pf(p, grid, true, false) || square_isshop(c, grid))
 +		return false;
 +	trap = explore_blocking_trap(p, grid);
-+	if (trap && (forbid_traps || trf_has(trap->flags, TRF_WEB) ||
-+			!square_isdisarmabletrap(c, grid)))
-+		return false;
-+	if (!trap && square_ispassable(c, grid))
++	if (trap)
++		return !forbid_traps && !trf_has(trap->flags, TRF_WEB);
++	if (square_ispassable(c, grid))
 +		return true;
-+	failure_limit = !trap && square_isrubble(c, grid) ?
++	failure_limit = square_isrubble(c, grid) ?
 +		EXPLORE_RUBBLE_FAILURE_LIMIT : EXPLORE_FAILURE_LIMIT;
 +	return square(c, grid)->explore_failures < failure_limit;
 +}
@@ -2364,7 +2379,7 @@ index c356caf..40949c7 100644
  /**
   * Help compute_unlocked_penalty(), compute_locked_penalty(), and
   * compute_rubble_penalty():  convert a penalty in standard turns to one in
-@@ -320,33 +393,16 @@ static int compute_passable_rubble_penalty(struct player *p)
+@@ -320,33 +410,16 @@ static int compute_passable_rubble_penalty(struct player *p)
  	return convert_turn_penalty(PF_SCL, p);
  }
  
@@ -2402,7 +2417,7 @@ index c356caf..40949c7 100644
  
  	if (!p->cave || !square_in_bounds_fully(p->cave, start)) {
  		return NULL;
-@@ -378,8 +434,9 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -378,8 +451,9 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  	for (grid.y = 1; grid.y < result->height - 1; ++grid.y) {
  		result->rows[grid.y][0] = -1;
  		for (grid.x = 1; grid.x < result->width - 1; ++grid.x) {
@@ -2414,7 +2429,7 @@ index c356caf..40949c7 100644
  		}
  		result->rows[grid.y][result->width - 1] = -1;
  	}
-@@ -417,6 +474,20 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -417,6 +491,20 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  
  		i_to_grid(q_pop_int(pending), result->width, &grid);
  		cur_distance = result->rows[grid.y][grid.x];
@@ -2435,7 +2450,7 @@ index c356caf..40949c7 100644
  		/*
  		 * Move one grid, i.e. PF_SCL, to get to the next grid.  If
  		 * that exceeds the maximum distance possible, have no
-@@ -439,6 +510,11 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -439,6 +527,11 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  			if (result->rows[next.y][next.x] <= cur_distance) {
  				continue;
  			}
@@ -2447,7 +2462,7 @@ index c356caf..40949c7 100644
  			/*
  			 * Add next as a feasible point; penalize some terrain
  			 * if it is known and hard to traverse.
-@@ -512,6 +588,31 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -512,6 +605,31 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  	return result;
  }
  
@@ -2479,7 +2494,7 @@ index c356caf..40949c7 100644
  /**
   * Return the expected number of movement turns to reach the given grid.
   *
-@@ -1088,6 +1189,155 @@ int path_nearest_unknown(struct player *p, struct loc start,
+@@ -1088,6 +1206,165 @@ int path_nearest_unknown(struct player *p, struct loc start,
  	}
  }
  
@@ -2614,36 +2629,47 @@ index c356caf..40949c7 100644
 +	distances = prepare_distances(p, p->grid, true, true, &upkeep->path_dest,
 +			nearest_pickup != INT_MAX);
 +	if (distances && upkeep->path_dest.x < 0) {
++		/* Find a route up to the trap that blocks further exploration. */
 +		release_pfdistances(distances);
 +		distances = prepare_distances(p, p->grid, true, false, &upkeep->path_dest,
 +				nearest_pickup != INT_MAX);
 +	}
 +	upkeep->step_count = pfdistances_to_path(distances, upkeep->path_dest,
 +			&upkeep->steps);
-+	if (upkeep->step_count <= 0) {
-+		if (distances && upkeep->path_dest.x < 0) {
-+			strnfmt(reason, size, "%s%s", explore_end_message(p, distances),
-+					nearest_pickup != INT_MAX ? " Some items are out of reach." : "");
-+		} else {
-+			my_strcpy(reason, "No apparent path for exploration.", size);
++	if (upkeep->step_count > 0) {
++		int dir = upkeep->steps[upkeep->step_count - 1];
++		struct loc next = loc_sum(p->grid, ddgrid[dir]);
++
++		release_pfdistances(distances);
++		if (explore_blocking_trap(p, next)) {
++			my_strcpy(reason, "A known trap blocks the way.", size);
++			return 0;
 +		}
++		return dir;
++	}
++	if (distances && upkeep->path_dest.x < 0) {
++		strnfmt(reason, size, "%s%s", explore_end_message(p, distances),
++				nearest_pickup != INT_MAX ? " Some items are out of reach." : "");
++	} else {
++		my_strcpy(reason, "No apparent path for exploration.", size);
 +	}
 +	release_pfdistances(distances);
-+	return upkeep->step_count > 0 ? upkeep->steps[upkeep->step_count - 1] : 0;
++	return 0;
 +}
 +
  /**
   * Compute the path from one location to another using the given player's
   * knowledge of the cave.
 diff --git a/src/player-path.h b/src/player-path.h
-index 7679b38..4e36ddc 100644
+index 7679b38..3ef1fbe 100644
 --- a/src/player-path.h
 +++ b/src/player-path.h
-@@ -38,6 +38,9 @@ int path_nearest_unknown(struct player *p, struct loc start,
+@@ -38,6 +38,10 @@ int path_nearest_unknown(struct player *p, struct loc start,
  int find_path(struct player *p, struct loc start, struct loc dest,
  		int16_t **step_dirs);
  int pathfind_direction_to(struct loc from, struct loc to);
 +enum { EXPLORE_FAILURE_LIMIT = 10, EXPLORE_RUBBLE_FAILURE_LIMIT = 20 };
++void explore_avoid_trap(struct player *p, struct loc trap_grid);
 +bool explore_pickup_at(struct player *p, struct loc grid);
 +int explore_direction(struct player *p, char *reason, size_t size);
  void run_step(int dir);
@@ -2736,7 +2762,7 @@ index 8798c05..89ed1b4 100644
  	/*
  	 * Dispatch effects for transitions.  Use source_player() as the
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..4ef54d8 100644
+index d64a083..62fb1ed 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
 @@ -23,6 +23,7 @@
@@ -3102,13 +3128,9 @@ index d64a083..4ef54d8 100644
  			}
  
  			/* Traps on chests */
-@@ -1976,9 +2142,11 @@ void search(struct player *p)
- 				}
- 
+@@ -1978,7 +2144,8 @@ void search(struct player *p)
  				if (obj->known->pval != obj->pval) {
--					msg("You have discovered a trap on the chest!");
-+					if (!notice_explore_discovery(p, grid, "a trap on a chest", false))
-+						msg("You have discovered a trap on the chest!");
+ 					msg("You have discovered a trap on the chest!");
  					obj->known->pval = obj->pval;
 -					disturb(p);
 +					if (!p->upkeep->exploring)
@@ -3338,41 +3360,28 @@ index 273ffc5..bff6e62 100644
  struct point_set *target_get_monsters(int mode, monster_predicate pred,
  	bool restrict_to_panel);
 diff --git a/src/trap.c b/src/trap.c
-index 9d49e9d..5aaafe0 100644
+index 9d49e9d..c7f708d 100644
 --- a/src/trap.c
 +++ b/src/trap.c
-@@ -426,6 +426,7 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
- 						bool domsg)
- {
-     int found_trap = 0;
-+	bool noticed_while_exploring = false;
- 	struct trap *trap = square_trap(c, grid);
-     
-     /* Check there is a player trap */
-@@ -454,6 +455,13 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
+@@ -27,6 +27,7 @@
+ #include "mon-util.h"
+ #include "obj-knowledge.h"
+ #include "player-attack.h"
++#include "player-path.h"
+ #include "player-quest.h"
+ #include "player-timed.h"
+ #include "player-util.h"
+@@ -460,6 +461,9 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
  
- 			/* We found a trap */
- 			found_trap++;
-+			if (domsg && c == cave) {
-+				char name[80];
-+				const char *desc = trap->kind->desc;
-+
-+				strnfmt(name, sizeof(name), "%s %s", is_a_vowel(desc[0]) ? "an" : "a", desc);
-+				noticed_while_exploring = notice_explore_discovery(player, grid, name, false);
-+			}
- 		}
- 		trap = trap->next;
- 	}
-@@ -461,7 +469,7 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
      /* We found at least one trap */
      if (found_trap) {
++		if (c == cave)
++			explore_avoid_trap(player, grid);
++
  		/* We want to talk about it */
--		if (domsg) {
-+		if (domsg && !noticed_while_exploring) {
+ 		if (domsg) {
  			if (found_trap == 1)
- 				msg("You have found a trap.");
- 			else
-@@ -549,11 +557,18 @@ extern void hit_trap(struct loc grid, int delayed)
+@@ -549,11 +553,18 @@ extern void hit_trap(struct loc grid, int delayed)
  		}
  
  		/* Disturb the player */
@@ -3392,7 +3401,7 @@ index 9d49e9d..5aaafe0 100644
  
  		/* Test for save due to flag */
  		for (flag = of_next(trap->kind->save_flags, FLAG_START);
-@@ -575,12 +590,17 @@ extern void hit_trap(struct loc grid, int delayed)
+@@ -575,12 +586,17 @@ extern void hit_trap(struct loc grid, int delayed)
  			saved = true;
  
  		/* Save, or fire off the trap */
@@ -3416,7 +3425,7 @@ index 9d49e9d..5aaafe0 100644
  			effect = trap->kind->effect;
  			effect_do(effect, source_trap(trap), NULL, &ident, false, 0, 0, 0, NULL);
  
-@@ -948,6 +968,11 @@ void monster_hit_trap(struct monster *mon, struct loc grid, bool *death)
+@@ -948,6 +964,11 @@ void monster_hit_trap(struct monster *mon, struct loc grid, bool *death)
   */
  static struct loc mtrap_grid;
  
@@ -3428,7 +3437,7 @@ index 9d49e9d..5aaafe0 100644
  static char mtrap_tag(struct menu *menu, int oid)
  {
  	return I2A(oid);
-@@ -974,6 +999,7 @@ static void mtrap_display(struct menu *menu, int oid, bool cursor, int row,
+@@ -974,6 +995,7 @@ static void mtrap_display(struct menu *menu, int oid, bool cursor, int row,
  static bool mtrap_action(struct menu *menu, const ui_event *db, int oid)
  {
  	const struct trap_kind *choice = menu_priv(menu);
@@ -3436,7 +3445,7 @@ index 9d49e9d..5aaafe0 100644
  
  	/* Remove the old trap */
  	square_remove_all_traps(cave, mtrap_grid);
-@@ -1010,6 +1036,17 @@ static void mtrap_menu_browser(int oid, void *data, const region *loc)
+@@ -1010,6 +1032,17 @@ static void mtrap_menu_browser(int oid, void *data, const region *loc)
  	text_out_wrap = 0;
  }
  
@@ -3454,7 +3463,7 @@ index 9d49e9d..5aaafe0 100644
  /**
   * Display list of monster traps.
   */
-@@ -1048,10 +1085,10 @@ static bool mtrap_menu(void)
+@@ -1048,10 +1081,10 @@ static bool mtrap_menu(void)
  	}
  
  	/* Clear space */
@@ -3467,7 +3476,7 @@ index 9d49e9d..5aaafe0 100644
  		mem_free(choice);
  		return false;
  	}
-@@ -1063,7 +1100,12 @@ static bool mtrap_menu(void)
+@@ -1063,7 +1096,12 @@ static bool mtrap_menu(void)
  	/* Set up the menu */
  	menu_init(&menu, MN_SKIN_SCROLL, &menu_f);
  	menu.title = "Choose an advanced monster trap (ESC to cancel):";
@@ -3481,7 +3490,7 @@ index 9d49e9d..5aaafe0 100644
  	menu.browse_hook = mtrap_menu_browser;
  	menu.flags = MN_DBL_TAP;
  	region_erase_bordered(&area);
-@@ -1078,7 +1120,7 @@ static bool mtrap_menu(void)
+@@ -1078,7 +1116,7 @@ static bool mtrap_menu(void)
  
  	/* Load screen */
  	screen_load();
