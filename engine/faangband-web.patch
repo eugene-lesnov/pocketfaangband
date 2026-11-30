@@ -6744,10 +6744,10 @@ index 516b0d7..e34d3c4 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..26335a8 100644
+index 1182f0e..2709f61 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,154 @@
+@@ -24,6 +24,155 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -6764,6 +6764,7 @@ index 1182f0e..26335a8 100644
 +};
 +
 +enum web_input_mode web_set_input_mode(enum web_input_mode mode);
++struct level;
 +struct menu;
 +struct monster;
 +struct monster_lore;
@@ -6820,8 +6821,8 @@ index 1182f0e..26335a8 100644
 +struct textblock;
 +struct keypress web_show_details(struct textblock *tb, const char *header, int browse_key);
 +void web_set_overview(int width, int height, bool has_region, const char *place, int exits);
-+void web_region_place(int index, const char *name, int level, const char *down, bool player_here,
-+		bool east, bool south);
++void web_region_place(int index, const struct level *lev, int attr, struct level *down, int down_attr,
++		bool player_here, bool east, bool south);
 +void web_set_history(const char *text);
 +void web_show_help(bool roguelike);
 +void web_show_splash(bool startup);
@@ -6902,7 +6903,7 @@ index 1182f0e..26335a8 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +215,10 @@ struct command_list
+@@ -67,6 +216,10 @@ struct command_list
  	int keymap;
  };
  
@@ -6913,7 +6914,7 @@ index 1182f0e..26335a8 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +256,7 @@ ui_event inkey_m(void);
+@@ -104,6 +257,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -6921,7 +6922,7 @@ index 1182f0e..26335a8 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +267,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +268,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -7777,26 +7778,49 @@ index f62aa77..3ffb04e 100644
  	/* Free the "who" array */
  	mem_free(who);
 diff --git a/src/ui-map.c b/src/ui-map.c
-index 4df90a8..2d3189e 100644
+index 4df90a8..57ba6ae 100644
 --- a/src/ui-map.c
 +++ b/src/ui-map.c
-@@ -893,6 +893,7 @@ void display_map(int *cy, int *cx)
+@@ -893,11 +893,9 @@ void display_map(int *cy, int *cx)
  	mem_free(mp);
  }
  
-+#ifndef __EMSCRIPTEN__
- static void print_map_name(int place, int row, int col, bool down)
+-static void print_map_name(int place, int row, int col, bool down)
++static uint8_t map_name_color(int place)
  {
  	uint8_t attr = COLOUR_L_PINK;
-@@ -928,6 +929,7 @@ static void print_map_name(int place, int row, int col, bool down)
+-	char name[30];
+-	const char *locality = locality_name(world->levels[place].locality);
+ 
+ 	/* Get the correct colour */
+ 	switch (world->levels[place].topography) {
+@@ -915,6 +913,14 @@ static void print_map_name(int place, int row, int col, bool down)
+ 	if (place == player->place) {
+ 		attr = COLOUR_VIOLET;
+ 	}
++	return attr;
++}
++
++#ifndef __EMSCRIPTEN__
++static void print_map_name(int place, int row, int col, bool down)
++{
++	char name[30];
++	const char *locality = locality_name(world->levels[place].locality);
+ 
+ 	/* Build the name */
+ 	if (down) {
+@@ -926,8 +932,9 @@ static void print_map_name(int place, int row, int col, bool down)
+ 	}
+ 
  	/* Print it */
- 	c_put_str(attr, name, row, col);
+-	c_put_str(attr, name, row, col);
++	c_put_str(map_name_color(place), name, row, col);
  }
 +#endif
  
  
  /**
-@@ -935,12 +937,11 @@ static void print_map_name(int place, int row, int col, bool down)
+@@ -935,12 +942,11 @@ static void print_map_name(int place, int row, int col, bool down)
   */
  static void regional_map(int num, int centre_place)
  {
@@ -7810,19 +7834,19 @@ index 4df90a8..2d3189e 100644
  	struct level *lev;
  
  	/* Set the centre */
-@@ -977,12 +978,23 @@ static void regional_map(int num, int centre_place)
+@@ -977,12 +983,23 @@ static void regional_map(int num, int centre_place)
  		if (!place[i])
  			continue;
  
 +#ifdef __EMSCRIPTEN__
 +		lev = &world->levels[place[i]];
 +		struct level *down = lev->down ? level_by_name(world, lev->down) : NULL;
++		if (down && down->locality == LOC_UNDERWORLD) down = NULL;
 +		bool east_link = i % side < side - 1 && place[i + 1] && lev->east &&
 +			streq(lev->east, level_name(&world->levels[place[i + 1]]));
 +		bool south_link = i + side < size && place[i + side] && lev->south &&
 +			streq(lev->south, level_name(&world->levels[place[i + side]]));
-+		web_region_place(i, locality_name(lev->locality), lev->depth,
-+			down && down->locality != LOC_UNDERWORLD ? level_name(down) : NULL,
++		web_region_place(i, lev, map_name_color(place[i]), down, down ? map_name_color(down->index) : 0,
 +			place[i] == player->place, east_link, south_link);
 +#else
  		/* Get the place */
@@ -7837,7 +7861,7 @@ index 4df90a8..2d3189e 100644
  		/* Print the locality name */
  		print_map_name(place[i], row, col, false);
  
-@@ -1008,6 +1020,7 @@ static void regional_map(int num, int centre_place)
+@@ -1008,6 +1025,7 @@ static void regional_map(int num, int centre_place)
  		if (world->levels[place[i]].south && !world->levels[place[i]].down) {
  			c_put_str(COLOUR_WHITE, "|", row + 2, col + 3);
  		}
@@ -7845,7 +7869,7 @@ index 4df90a8..2d3189e 100644
  	}
  	mem_free(place);
  }
-@@ -1021,7 +1034,9 @@ void do_cmd_view_map(void)
+@@ -1021,7 +1039,9 @@ void do_cmd_view_map(void)
  {
  	int cy, cx;
  	uint8_t w, h;
@@ -7855,19 +7879,7 @@ index 4df90a8..2d3189e 100644
  	/* variables for regional map */
  	int wid, hgt;
  	int num_down, num_across, num, centre_place, next_place;
-@@ -1041,7 +1056,11 @@ void do_cmd_view_map(void)
- 	num = (num_down < num_across ? num_down : num_across);
- 
- 	/* Hack - limit range for now */
-+#ifdef __EMSCRIPTEN__
-+	num = 1;
-+#else
- 	num = 2;
-+#endif
- 
- 	/* Save screen */
- 	screen_save();
-@@ -1064,23 +1083,40 @@ void do_cmd_view_map(void)
+@@ -1064,23 +1084,40 @@ void do_cmd_view_map(void)
  	/* Display the map */
  	display_map(&cy, &cx);
  
@@ -7908,12 +7920,12 @@ index 4df90a8..2d3189e 100644
  		centre_place = player->place;
  		while (true) {
  			/* Get the adjacent levels */
-@@ -1101,14 +1137,25 @@ void do_cmd_view_map(void)
+@@ -1101,14 +1138,25 @@ void do_cmd_view_map(void)
  			Term_clear();
  
  			/* Display the regional map */
 +#ifdef __EMSCRIPTEN__
-+			web_set_overview(0, 0, false, level_name(lev),
++			web_set_overview(2 * num + 1, 2 * num + 1, false, level_name(lev),
 +				(north ? 1 : 0) | (east ? 2 : 0) | (south ? 4 : 0) | (west ? 8 : 0));
 +#endif
  			regional_map(num, centre_place);

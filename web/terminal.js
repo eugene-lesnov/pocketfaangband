@@ -1733,27 +1733,33 @@ function updateScreenContents() {
     return { fullScreen, inGamePanel, intro, character, outcome };
 }
 
-function renderRegionalMap({ places, exits }) {
-    const directions = { 1: ["ArrowUp", "North"], 3: ["ArrowLeft", "West"],
-        5: ["ArrowRight", "East"], 7: ["ArrowDown", "South"] };
+function renderRegionalMap({ width, height, places, exits }) {
+    const center = Math.floor(width * height / 2);
+    const directions = { [center - width]: ["ArrowUp", "North"], [center - 1]: ["ArrowLeft", "West"],
+        [center + 1]: ["ArrowRight", "East"], [center + width]: ["ArrowDown", "South"] };
     regionPlayer.hidden = !world?.place || places.some((place) => place.playerHere);
     regionPlayer.textContent = regionPlayer.hidden ? "" : `Your location · ${world.place}`;
-    regionPlaces.replaceChildren(...places.map(({ index, name, level, down, playerHere, east, south }) => {
+    regionPlaces.style.setProperty("--region-size", width);
+    regionPlaces.replaceChildren(...places.map((place) => {
+        const { index, name, topography, color, level, down, downColor, playerHere, east, south } = place;
         const [key, direction] = directions[index] ?? [];
-        const destination = exits.includes(key);
-        const label = level ? `Level ${level}` : "Town";
-        const node = destination ? makeKey(key, name, [direction, name, label, down, playerHere && "You are here"]
-            .filter(Boolean).join(", ")) : document.createElement("div");
+        const label = `Level ${level}`;
+        const announcement = [direction, name, topography, label, down && `Down to ${down}`, playerHere && "You are here"];
+        const node = exits.includes(key) ? makeKey(key, name, announcement.filter(Boolean).join(", ")) :
+            document.createElement("div");
         node.textContent = name;
-        node.style.gridArea = `${1 + Math.floor(index / 3)} / ${1 + index % 3}`;
+        node.style.color = gameTextColor(color);
+        node.style.gridArea = `${1 + Math.floor(index / width)} / ${1 + index % width}`;
         node.classList.toggle("east-link", east);
         node.classList.toggle("south-link", south);
-        if (index === 4) node.classList.add("region-center");
+        if (index === center) node.classList.add("region-center");
         if (playerHere) node.setAttribute("aria-current", "location");
-        for (const text of [label, down && `↳ ${down}`, playerHere && "You are here"]) {
+        const details = [[topography], [label], [down && `↳ ${down}`, downColor], [playerHere && "You are here"]];
+        for (const [text, ink] of details) {
             if (!text) continue;
             const detail = document.createElement("small");
             detail.textContent = text;
+            if (ink) detail.style.color = gameTextColor(ink);
             node.append(detail);
         }
         return node;

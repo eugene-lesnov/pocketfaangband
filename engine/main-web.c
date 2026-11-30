@@ -634,11 +634,32 @@ EM_JS(void, web_set_overview, (int width, int height, bool has_region, const cha
         exits: directions.filter((_, i) => exits & (1 << i)) } };
 });
 
-EM_JS(void, web_region_place, (int index, const char *name, int level, const char *down,
-        bool player_here, bool east, bool south), {
+EM_JS(void, add_region_place, (int index, const char *name, int level, const char *topography,
+        const char *color, const char *down, const char *down_color, bool player_here, bool east, bool south), {
     Module['inputContext'].overview.places.push({ index, name: UTF8ToString(name), level,
-        down: down ? UTF8ToString(down) : "", playerHere: !!player_here, east: !!east, south: !!south });
+        topography: UTF8ToString(topography), color: UTF8ToString(color),
+        down: down ? UTF8ToString(down) : "", downColor: down ? UTF8ToString(down_color) : "",
+        playerHere: !!player_here, east: !!east, south: !!south });
 });
+
+void web_region_place(int index, const struct level *lev, int attr, struct level *down, int down_attr,
+        bool player_here, bool east, bool south)
+{
+    static const char *const topography_names[] = {
+        #define TOP(code, label) [TOP_##code] = label,
+        #include "list-topography.h"
+        #undef TOP
+    };
+    char color[8], down_color[8], destination[100];
+    web_text_color(color, sizeof(color), attr);
+    if (down) {
+        const char *name = down->depth ? level_name(down) : locality_name(down->locality);
+        strnfmt(destination, sizeof(destination), "%s (%s)", name, topography_names[down->topography]);
+        web_text_color(down_color, sizeof(down_color), down_attr);
+    }
+    add_region_place(index, locality_name(lev->locality), lev->depth, topography_names[lev->topography],
+        color, down ? destination : NULL, down_color, player_here, east, south);
+}
 
 void web_set_menu_card(textblock *tb)
 {

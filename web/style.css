@@ -1062,15 +1062,18 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 :is(.keyboard-row, #keyboard-utilities) button[aria-pressed="true"] { color: var(--page); background: var(--accent); }
 
 .menu-screen { overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
-#regional-map { padding: 0.75rem; }
+#regional-map { padding: clamp(0.375rem, 1.5vw, 0.75rem); }
 #region-player { margin: 0 0 0.75rem; }
 #region-places {
+    --region-gap: clamp(0.25rem, 1.3vw, 0.75rem);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: repeat(3, minmax(44px, auto));
-    gap: 0.75rem;
+    grid-template-columns: repeat(var(--region-size), minmax(3.25rem, 1fr));
+    grid-template-rows: repeat(var(--region-size), minmax(44px, auto));
+    gap: var(--region-gap);
     max-width: 46rem;
     margin-inline: auto;
+    font-size: clamp(0.8125rem, 3.4vw, 1rem);
+    line-height: 1.3;
 }
 #region-places > * {
     position: relative;
@@ -1084,16 +1087,15 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     overflow-wrap: anywhere;
 }
 #region-places button { border-color: var(--accent); font: inherit; }
-#region-places small { font-size: 0.8rem; font-weight: normal; }
-#region-places .region-center { background: var(--panel); }
-#region-places [aria-current="location"] { color: var(--accent); }
+#region-places small { color: var(--muted); font-size: max(0.75rem, 0.85em); font-weight: normal; }
+#region-places .region-center { background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent-border); }
 #region-places .east-link::after, #region-places .south-link::before {
     content: "";
     position: absolute;
     background: var(--border);
 }
-#region-places .east-link::after { top: 50%; left: 100%; width: calc(0.75rem + 2px); height: 2px; }
-#region-places .south-link::before { left: 50%; top: 100%; height: calc(0.75rem + 2px); width: 2px; }
+#region-places .east-link::after { top: 50%; left: 100%; width: calc(var(--region-gap) + 2px); height: 2px; }
+#region-places .south-link::before { left: 50%; top: 100%; height: calc(var(--region-gap) + 2px); width: 2px; }
 .menu-screen.scroll-menu-items {
     display: flex;
     flex-direction: column;
