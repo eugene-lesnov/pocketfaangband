@@ -9454,7 +9454,7 @@ index 96e1551..ae31100 100644
 +#endif
  }
 diff --git a/src/ui-player.c b/src/ui-player.c
-index 4612f74..60695d7 100644
+index 4612f74..4aad60a 100644
 --- a/src/ui-player.c
 +++ b/src/ui-player.c
 @@ -1035,6 +1035,137 @@ void display_player(int mode)
@@ -9472,7 +9472,7 @@ index 4612f74..60695d7 100644
 +	} else if (resistance) {
 +		strnfmt(buf, len, "%d%%", RES_LEVEL_BASE - value);
 +	} else {
-+		my_strcpy(buf, "Active", len);
++		my_strcpy(buf, value < 0 ? "Cancelled" : "Active", len);
 +	}
 +}
 +
