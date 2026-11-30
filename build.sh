@@ -71,7 +71,7 @@ else
         notice="Modified by PocketFAangband on $faangband_patch_date for the mobile port, based on PocketAngband."
         git apply --numstat "$patch" | while IFS=$'\t' read -r added removed path; do
             case "$path" in
-                src/Makefile.inc) printf '# %s\n\n' "$notice" > "$path.noticed" ;;
+                src/Makefile.inc|lib/gamedata/*.txt) printf '# %s\n\n' "$notice" > "$path.noticed" ;;
                 src/*) printf '/* %s */\n\n' "$notice" > "$path.noticed" ;;
                 docs/*) printf '.. %s\n\n' "$notice" > "$path.noticed" ;;
                 lib/help/*) printf '\n%s\n' "$notice" >> "$path"; continue ;;

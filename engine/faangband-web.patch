@@ -160,6 +160,19 @@ index a1090b7..7848240 100644
  
  Following a path can automatically open a door or dig out impassable rubble
  that is in the path.  It will only do so if you know the terrain in all the
+diff --git a/lib/gamedata/class.txt b/lib/gamedata/class.txt
+index f2ed38b..88312a8 100644
+--- a/lib/gamedata/class.txt
++++ b/lib/gamedata/class.txt
+@@ -1205,7 +1205,7 @@ effect:SHAPECHANGE:vampire
+ effect:JUMP_AND_BITE
+ dice:$B
+ expr:B:PLAYER_LEVEL:+ 0
+-desc:Allows you to assume the form of a vampire at the cost of half your
++desc:Allows you to assume the form of a vampire at the cost of a quarter of your
+ desc: current hitpoints, then teleports you to the nearest living monster
+ desc: and drains a level-dependent number of hitpoints, healing and nourishing
+ desc: you.  When first transformed you will temporarily be able
 diff --git a/lib/help/commands.txt b/lib/help/commands.txt
 index f95f728..02932e1 100644
 --- a/lib/help/commands.txt
@@ -2700,6 +2713,28 @@ index c87c67e..64a731c 100644
  	}
  }
  
+diff --git a/src/player-spell.c b/src/player-spell.c
+index c178730..932ad23 100644
+--- a/src/player-spell.c
++++ b/src/player-spell.c
+@@ -625,7 +625,7 @@ static void spell_effect_append_value_info(const struct effect *effect,
+ 		ist->have_shared = false;
+ 	} else if (effect->index == EF_SET_VALUE && effect->dice) {
+ 		ist->have_shared = true;
+-		dice_roll(effect->dice, &ist->shared_rv);
++		dice_random_value(effect->dice, &ist->shared_rv);
+ 	}
+ 
+ 	type = effect_info(effect);
+@@ -638,7 +638,7 @@ static void spell_effect_append_value_info(const struct effect *effect,
+ 		plev += player_get_channeling_boost(player);
+ 
+ 	if (effect->dice != NULL) {
+-		dice_roll(effect->dice, &rv);
++		dice_random_value(effect->dice, &rv);
+ 	} else if (ist->have_shared) {
+ 		rv = ist->shared_rv;
+ 	}
 diff --git a/src/player-timed.c b/src/player-timed.c
 index 8798c05..89ed1b4 100644
 --- a/src/player-timed.c
@@ -9902,18 +9937,19 @@ index 68f66c6..8039486 100644
  void predict_score(bool allow_scrolling);
  
 diff --git a/src/ui-spell.c b/src/ui-spell.c
-index 2a169aa..a70b45e 100644
+index 2a169aa..169d6f9 100644
 --- a/src/ui-spell.c
 +++ b/src/ui-spell.c
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  #include "object.h"
  #include "player-calcs.h"
  #include "player-spell.h"
++#include "player-util.h"
 +#include "ui-input.h"
  #include "ui-menu.h"
  #include "ui-output.h"
  #include "ui-spell.h"
-@@ -43,6 +44,9 @@ struct spell_menu_data {
+@@ -43,6 +45,9 @@ struct spell_menu_data {
  	bool (*is_valid)(const struct player *p, int spell_index);
  	bool show_description;
  
@@ -9923,7 +9959,7 @@ index 2a169aa..a70b45e 100644
  	int selected_spell;
  };
  
-@@ -58,6 +62,30 @@ static int spell_menu_valid(struct menu *m, int oid)
+@@ -58,6 +63,30 @@ static int spell_menu_valid(struct menu *m, int oid)
  	return d->is_valid(player, spells[oid]);
  }
  
@@ -9954,7 +9990,7 @@ index 2a169aa..a70b45e 100644
  /**
   * Display a row of the spell menu
   */
-@@ -81,25 +109,8 @@ static void spell_menu_display(struct menu *m, int oid, bool cursor,
+@@ -81,25 +110,8 @@ static void spell_menu_display(struct menu *m, int oid, bool cursor,
  	if (spell->slevel >= 99) {
  		illegible = "(illegible)";
  		attr = COLOUR_L_DARK;
@@ -9981,7 +10017,7 @@ index 2a169aa..a70b45e 100644
  	}
  
  	/* Dump the spell --(-- */
-@@ -129,10 +140,18 @@ static bool spell_menu_handler(struct menu *m, const ui_event *e, int oid)
+@@ -129,10 +141,18 @@ static bool spell_menu_handler(struct menu *m, const ui_event *e, int oid)
  	struct spell_menu_data *d = menu_priv(m);
  
  	if (e->type == EVT_SELECT) {
@@ -10000,7 +10036,7 @@ index 2a169aa..a70b45e 100644
  		if (e->key.code == '?') {
  			d->show_description = !d->show_description;
  		}
-@@ -141,14 +160,60 @@ static bool spell_menu_handler(struct menu *m, const ui_event *e, int oid)
+@@ -141,14 +161,60 @@ static bool spell_menu_handler(struct menu *m, const ui_event *e, int oid)
  	return false;
  }
  
@@ -10063,7 +10099,7 @@ index 2a169aa..a70b45e 100644
  
  	if (d->show_description) {
  		/* Redirect output to the screen */
-@@ -158,47 +223,8 @@ static void spell_menu_browser(int oid, void *data, const region *loc)
+@@ -158,47 +224,8 @@ static void spell_menu_browser(int oid, void *data, const region *loc)
  		text_out_pad = 1;
  
  		Term_gotoxy(loc->col, loc->row + loc->page_rows);
@@ -10113,7 +10149,7 @@ index 2a169aa..a70b45e 100644
  		text_out("\n\n");
  
  		/* XXX */
-@@ -206,6 +232,7 @@ static void spell_menu_browser(int oid, void *data, const region *loc)
+@@ -206,6 +233,7 @@ static void spell_menu_browser(int oid, void *data, const region *loc)
  		text_out_indent = 0;
  	}
  }
@@ -10121,7 +10157,7 @@ index 2a169aa..a70b45e 100644
  
  static const menu_iter spell_menu_iter = {
  	NULL,	/* get_tag = NULL, just use lowercase selections */
-@@ -215,6 +242,78 @@ static const menu_iter spell_menu_iter = {
+@@ -215,6 +243,92 @@ static const menu_iter spell_menu_iter = {
  	NULL	/* no resize hook */
  };
  
@@ -10133,21 +10169,32 @@ index 2a169aa..a70b45e 100644
 +	textblock_append(web_spell_text, "%s", text);
 +}
 +
-+static void web_spell_cost(char *detail, size_t len, const struct class_spell *spell)
++static bool web_spell_self_damage(struct effect *effect, int *low, int *high)
 +{
-+	int low = 0, high = 0;
-+	for (struct effect *e = spell->effect; e; e = effect_next(e)) {
-+		if (e->index == EF_DAMAGE && e->dice) {
-+			low += dice_evaluate(e->dice, 0, MINIMISE, NULL);
-+			high += dice_evaluate(e->dice, 0, MAXIMISE, NULL);
++	bool found = false;
++	for (; effect; effect = effect_next(effect)) {
++		if (effect->index == EF_DAMAGE && effect->dice) {
++			random_value damage;
++			dice_random_value(effect->dice, &damage);
++			*low += randcalc(damage, 0, MINIMISE);
++			*high += randcalc(damage, 0, MAXIMISE);
++			found = true;
++		} else if (effect->index == EF_SHAPECHANGE) {
++			const struct player_shape *shape = player_shape_by_idx(effect->subtype);
++			if (shape && web_spell_self_damage(shape->effect, low, high)) found = true;
 +		}
 +	}
-+	if (high > 0) {
-+		if (low == high)
-+			my_strcat(detail, format(" · Self-damage %d HP", high), len);
-+		else
-+			my_strcat(detail, format(" · Self-damage %d–%d HP", low, high), len);
-+	}
++	return found;
++}
++
++static void web_spell_cost(char *cost, size_t len, const struct class_spell *spell)
++{
++	int low = 0, high = 0;
++	if (!web_spell_self_damage(spell->effect, &low, &high)) return;
++	if (low == high)
++		strnfmt(cost, len, "Self-damage %d HP before reduction", high);
++	else
++		strnfmt(cost, len, "Self-damage %d–%d HP before reduction", low, high);
 +}
 +
 +static void web_render_spell_choices(struct menu *m)
@@ -10169,15 +10216,17 @@ index 2a169aa..a70b45e 100644
 +		if (!spell) continue;
 +		bool valid = spell_menu_valid(m, i);
 +		char detail[100];
++		char cost[64] = "";
 +		char info[30];
 +		int attr = COLOUR_L_DARK;
 +		const char *status = NULL;
 +		bool legible = spell->slevel < 99;
 +		if (legible) {
 +			status = spell_menu_info(index, spell, info, sizeof(info), &attr);
++			web_spell_cost(cost, sizeof(cost), spell);
 +			strnfmt(detail, sizeof(detail), "Lv %d · Mana %d · Fail %d%%",
 +				spell->slevel, spell->smana, spell_chance(index));
-+			web_spell_cost(detail, sizeof(detail), spell);
++			if (*cost) my_strcat(detail, format(" · %s", cost), sizeof(detail));
 +		}
 +		web_add_menu_row(i, legible ? spell->name : "(illegible)",
 +			legible ? detail : NULL, NULL, m->selections[i], valid);
@@ -10188,6 +10237,7 @@ index 2a169aa..a70b45e 100644
 +			web_spell_text = textblock_new();
 +			text_out_hook = web_spell_text_out;
 +			spell_describe(index);
++			if (*cost) text_out("\n%s.", cost);
 +			text_out_hook = previous_hook;
 +			web_set_menu_description(textblock_text(web_spell_text));
 +			textblock_free(web_spell_text);
@@ -10200,7 +10250,7 @@ index 2a169aa..a70b45e 100644
  /**
   * Create and initialise a spell menu, given an object and a validity hook
   */
-@@ -249,7 +348,13 @@ static struct menu *spell_menu_new(const struct object *obj,
+@@ -249,7 +363,13 @@ static struct menu *spell_menu_new(const struct object *obj,
  	m->header = "Name                             Lv Mana Fail Info";
  	m->flags = MN_CASELESS_TAGS | MN_KEYMAP_ESC;
  	m->selections = all_letters_nohjkl;
@@ -10214,7 +10264,7 @@ index 2a169aa..a70b45e 100644
  	m->cmd_keys = "?";
  
  	/* Set size */
-@@ -287,6 +392,10 @@ static int spell_menu_select(struct menu *m, const char *noun, const char *verb)
+@@ -287,6 +407,10 @@ static int spell_menu_select(struct menu *m, const char *noun, const char *verb)
  	my_strcap(buf);
  	prt(buf, 0, 0);
  
@@ -10225,7 +10275,7 @@ index 2a169aa..a70b45e 100644
  	menu_select(m, 0, true);
  	screen_load();
  
-@@ -306,6 +415,10 @@ static void spell_menu_browse(struct menu *m, const char *noun)
+@@ -306,6 +430,10 @@ static void spell_menu_browse(struct menu *m, const char *noun)
  	prt(format("Browsing %ss. ('?' to toggle description)", noun), 0, 0);
  
  	d->browse = true;
