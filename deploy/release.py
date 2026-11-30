@@ -17,6 +17,19 @@ PACKAGE_PATH = re.compile(rf"packages/({HEX})/({ASSET_NAME})")
 ASSET_PATH = re.compile(ASSET_NAME)
 WORKER_PATH = re.compile(rf"sw-({HEX})\.js")
 MAX_SITE_SIZE = 900 * 1024 * 1024
+PAGES_INDEX = b"""<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="0;url=stable/">
+    <title>PocketFAangband</title>
+</head>
+<body>
+    <a href="stable/">Play PocketFAangband</a>
+</body>
+</html>
+"""
 
 
 def sha256(data):
@@ -181,9 +194,24 @@ def pages(output, selected, retained, nightly=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".pocketfaangband-", dir=output.parent) as temporary:
         site = Path(temporary) / "site"
-        version = unpack_release(selected, site, current=True)
+        stable_site = site / "stable"
+        version = unpack_release(selected, stable_site, current=True)
+        versions = {version}
         for download in retained:
-            unpack_release(download, site, current=False)
+            versions.add(unpack_release(download, stable_site, current=False))
+        write_file(site / "index.html", PAGES_INDEX)
+
+        # Installed root workers check their original script URL for updates.
+        legacy_worker = Path(__file__).with_name("legacy-worker.js").read_bytes()
+        migration_version = sha256(legacy_worker)
+        write_file(site / "sw.js", legacy_worker)
+        for previous in versions | {migration_version}:
+            write_file(site / f"sw-{previous}.js", legacy_worker)
+        update = stable_site / "update.json"
+        if update.is_file():
+            metadata = json.loads(update.read_bytes())
+            metadata["version"] = migration_version
+            write_file(site / "update.json", (json.dumps(metadata) + "\n").encode("utf-8"))
         if nightly is not None:
             nightly_site = site / "nightly"
             nightly_version = unpack_release(nightly, nightly_site, current=True)

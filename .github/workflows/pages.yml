@@ -187,7 +187,12 @@ jobs:
           nightly_args=()
           if [[ $NIGHTLY_PUSH == true ]]; then
             if [[ $status == 404 ]]; then
-              fetch_site update.json "$state" --fail
+              status=$(fetch_site stable/update.json "$state" --write-out '%{http_code}')
+              case "$status" in
+                200) ;;
+                404) fetch_site update.json "$state" --fail ;;
+                *) printf 'Could not read the stable release (HTTP %s).\n' "$status" >&2; exit 1 ;;
+              esac
             fi
             RELEASE_TAG=$(jq -er '.release | strings | select(length > 0)' "$state")
             nightly_args=(--nightly "$nightly")
