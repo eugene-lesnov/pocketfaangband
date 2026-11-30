@@ -1713,6 +1713,14 @@ static bool map_cell_adjacent(struct loc grid)
         ABS(grid.x - player->grid.x) <= 1 && ABS(grid.y - player->grid.y) <= 1;
 }
 
+static bool has_visible_non_monster_trap(struct chunk *known, struct loc grid)
+{
+    for (const struct trap *trap = square_trap(known, grid); trap; trap = trap->next) {
+        if (trf_has(trap->flags, TRF_VISIBLE) && !trf_has(trap->flags, TRF_M_TRAP)) return true;
+    }
+    return false;
+}
+
 static struct monster *obvious_map_monster(struct loc grid)
 {
     struct monster *mon = square_monster(cave, grid);
@@ -1864,7 +1872,7 @@ static unsigned map_actions(struct loc grid, struct monster *mon, struct object 
                 (!quick || square_isrubble(known, grid) || square_hasgoldvein(known, grid)))
             actions |= 1U << MAP_TUNNEL;
         if (square_isdisarmabletrap(known, grid)) actions |= 1U << MAP_JUMP;
-        if (square_isknownpassable(known, grid) && !square_isvisibletrap(known, grid))
+        if (square_isknownpassable(known, grid) && !has_visible_non_monster_trap(known, grid))
             actions |= 1U << MAP_WALK;
     }
     if (object_count == 1) actions |= 1U << MAP_INSPECT;
@@ -2012,7 +2020,7 @@ bool web_map_cell(int x, int y, int gesture)
     }
     if (direct_move && adjacent && square_in_bounds_fully(cave, grid) &&
             !player->timed[TMD_IMAGE] && !mon && !count && square_isfloor(known, grid) &&
-            !square_isvisibletrap(known, grid)) {
+            !has_visible_non_monster_trap(known, grid)) {
         return queue_map_command(CMD_WALK, grid);
     }
     struct map_action_cell nearby[DIR_NE + 1] = { 0 };
