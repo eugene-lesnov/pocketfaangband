@@ -2265,10 +2265,174 @@ index b4725ac..e140451 100644
  extern void player_generate(struct player *p, const struct player_race *r,
                              const struct player_class *c, bool old_history);
 diff --git a/src/player-calcs.c b/src/player-calcs.c
-index 9a92a4d..b856ea9 100644
+index 9a92a4d..a1ab3d7 100644
 --- a/src/player-calcs.c
 +++ b/src/player-calcs.c
-@@ -2690,9 +2690,14 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
+@@ -1329,6 +1329,32 @@ void calc_inventory(struct player *p)
+ 	mem_free(old_quiver);
+ }
+ 
++static void calc_stat(const struct player *p, struct player_state *state, int i)
++{
++	int add, use, ind;
++
++	add = state->stat_add[i];
++	add += (p->race->r_adj[i] + p->class->c_adj[i]);
++	state->stat_top[i] = modify_stat_value(p->stat_max[i], add);
++	use = modify_stat_value(p->stat_cur[i], add);
++
++	state->stat_use[i] = use;
++
++	if (use <= 3) {/* Values: n/a */
++		ind = 0;
++	} else if (use <= 18) {/* Values: 3, 4, ..., 18 */
++		ind = (use - 3);
++	} else if (use <= 18+219) {/* Ranges: 18/00-18/09, ..., 18/210-18/219 */
++		ind = (15 + (use - 18) / 10);
++	} else {/* Range: 18/220+ */
++		ind = (37);
++	}
++
++	assert((0 <= ind) && (ind < STAT_RANGE));
++	/* Save the new index */
++	state->stat_ind[i] = ind;
++}
++
+ /**
+  * Average of the player's spell stats across all the realms they can cast
+  * from, rounded up
+@@ -1357,7 +1383,7 @@ static int average_spell_stat(struct player *p, struct player_state *state)
+  * Note that this function induces various "status" messages,
+  * which must be bypasses until the character is created.
+  */
+-static void calc_spells(struct player *p)
++static void calc_spells(struct player *p, bool notify)
+ {
+ 	int i, j, k, levels;
+ 	int num_allowed, num_known, num_total = p->class->magic.total_spells;
+@@ -1425,8 +1451,8 @@ static void calc_spells(struct player *p)
+ 			p->spell_flags[j] &= ~PY_SPELL_LEARNED;
+ 
+ 			/* Message */
+-			msg("You have forgotten the %s of %s.", spell->realm->spell_noun,
+-				spell->name);
++			if (notify) msg("You have forgotten the %s of %s.",
++				spell->realm->spell_noun, spell->name);
+ 
+ 			/* One more can be learned */
+ 			p->upkeep->new_spells++;
+@@ -1456,8 +1482,8 @@ static void calc_spells(struct player *p)
+ 			p->spell_flags[j] &= ~PY_SPELL_LEARNED;
+ 
+ 			/* Message */
+-			msg("You have forgotten the %s of %s.", spell->realm->spell_noun,
+-				spell->name);
++			if (notify) msg("You have forgotten the %s of %s.",
++				spell->realm->spell_noun, spell->name);
+ 
+ 			/* One more can be learned */
+ 			p->upkeep->new_spells++;
+@@ -1490,14 +1516,16 @@ static void calc_spells(struct player *p)
+ 			p->spell_flags[j] |= PY_SPELL_LEARNED;
+ 
+ 			/* Message */
+-			msg("You have remembered the %s of %s.", spell->realm->spell_noun,
+-				spell->name);
++			if (notify) msg("You have remembered the %s of %s.",
++				spell->realm->spell_noun, spell->name);
+ 
+ 			/* One less can be learned */
+ 			p->upkeep->new_spells--;
+ 		}
+ 	}
+ 
++	if (!notify) return;
++
+ 	/* Assume no spells available */
+ 	k = 0;
+ 
+@@ -1562,6 +1590,36 @@ static void calc_spells(struct player *p)
+ 	}
+ }
+ 
++#ifdef __EMSCRIPTEN__
++static bool spell_is_forgotten(const struct player *p, int index)
++{
++	return (p->spell_flags[index] & PY_SPELL_FORGOTTEN) != 0;
++}
++
++bool book_regains_spell_after_reverting(const struct object *book)
++{
++	if (!spell_book_count_spells(player, book, spell_is_forgotten)) return false;
++
++	struct player normal = *player;
++	bool changed = false;
++	for (int stat = 0; stat < STAT_MAX; stat++) {
++		if (!player->shape->modifiers[stat]) continue;
++		normal.state.stat_add[stat] -= player->shape->modifiers[stat];
++		calc_stat(&normal, &normal.state, stat);
++		if (normal.state.stat_ind[stat] != player->state.stat_ind[stat]) changed = true;
++	}
++	if (!changed) return false;
++
++	struct player_upkeep upkeep = *player->upkeep;
++	uint8_t flags[player->class->magic.total_spells];
++	memcpy(flags, player->spell_flags, sizeof(flags));
++	normal.upkeep = &upkeep;
++	normal.spell_flags = flags;
++	calc_spells(&normal, false);
++	return spell_book_count_spells(&normal, book, spell_okay_to_cast) > 0;
++}
++#endif
++
+ 
+ /**
+  * Calculate number of specialties player should have. -BR-
+@@ -2369,29 +2427,11 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
+ 
+ 	/* Calculate the various stat values */
+ 	for (i = 0; i < STAT_MAX; i++) {
+-		int add, use, ind;
+-
+-		add = state->stat_add[i];
+-		add += (p->race->r_adj[i] + p->class->c_adj[i]);
+-		state->stat_top[i] =  modify_stat_value(p->stat_max[i], add);
+-		use = modify_stat_value(p->stat_cur[i], add);
+-
+-		state->stat_use[i] = use;
+-
+-		if (use <= 3) {/* Values: n/a */
+-			ind = 0;
+-		} else if (use <= 18) {/* Values: 3, 4, ..., 18 */
+-			ind = (use - 3);
+-		} else if (use <= 18+219) {/* Ranges: 18/00-18/09, ..., 18/210-18/219 */
+-			ind = (15 + (use - 18) / 10);
+-		} else {/* Range: 18/220+ */
+-			ind = (37);
+-		}
+-
+-		assert((0 <= ind) && (ind < STAT_RANGE));
++		calc_stat(p, state, i);
+ 
+ 		/* Hack for hypothetical blows - NRM */
+ 		if (!update) {
++			int ind = state->stat_ind[i];
+ 			if (i == STAT_STR) {
+ 				ind += str_ind;
+ 				ind = MIN(ind, 37);
+@@ -2401,10 +2441,8 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
+ 				ind = MIN(ind, 37);
+ 				ind = MAX(ind, 3);
+ 			}
++			state->stat_ind[i] = ind;
+ 		}
+-
+-		/* Save the new index */
+-		state->stat_ind[i] = ind;
+ 	}
+ 
+ 	/* Assume no evasion */
+@@ -2690,9 +2728,14 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
  		}
  
  		/* Analyze weapon for two-handed-use. */
@@ -2285,6 +2449,29 @@ index 9a92a4d..b856ea9 100644
  			int cutoff = 29 + MIN(weapon->weight / 50, 8);
  			if (state->stat_ind[STAT_STR] < cutoff) {
  				state->shield_on_back = true;
+@@ -3008,7 +3051,7 @@ void update_stuff(struct player *p)
+ 	if (p->upkeep->update & (PU_SPELLS)) {
+ 		p->upkeep->update &= ~(PU_SPELLS);
+ 		if (p->class->magic.total_spells > 0) {
+-			calc_spells(p);
++			calc_spells(p, true);
+ 		}
+ 	}
+ 
+diff --git a/src/player-calcs.h b/src/player-calcs.h
+index a52260c..de6c801 100644
+--- a/src/player-calcs.h
++++ b/src/player-calcs.h
+@@ -108,6 +108,9 @@ extern const int adj_str_hold[STAT_RANGE];
+ bool earlier_object(struct object *orig, struct object *new, bool store);
+ int equipped_item_slot(struct player_body body, struct object *obj);
+ void calc_inventory(struct player *p);
++#ifdef __EMSCRIPTEN__
++bool book_regains_spell_after_reverting(const struct object *book);
++#endif
+ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
+ 				  bool update);
+ void calc_digging_chances(struct player_state *state, int chances[DIGGING_MAX]);
 diff --git a/src/player-path.c b/src/player-path.c
 index c356caf..cbdadc1 100644
 --- a/src/player-path.c

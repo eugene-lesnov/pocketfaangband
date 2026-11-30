@@ -1263,20 +1263,21 @@ static bool has_action_item(item_tester eligible, int locations)
 
 static bool can_cast_at_target(void)
 {
-    return !player_is_shapechanged(player) && player_can_cast(player, false) &&
-        has_action_item(obj_can_cast_from, USE_INVEN | USE_FLOOR);
+    int locations = USE_INVEN | USE_FLOOR;
+    if (!player_can_cast(player, false)) return false;
+    return has_action_item(obj_can_cast_from, locations) ||
+        (player_is_shapechanged(player) && has_action_item(book_regains_spell_after_reverting, locations));
 }
 
 static bool can_fire_at_target(void)
 {
-    return !player_is_shapechanged(player) && player_can_fire(player, false) &&
+    return player_can_fire(player, false) &&
         has_action_item(obj_can_fire, USE_INVEN | USE_QUIVER | USE_FLOOR);
 }
 
 static bool can_throw_at_target(void)
 {
-    return !player_is_shapechanged(player) &&
-        has_action_item(obj_can_throw, USE_INVEN | USE_QUIVER | USE_FLOOR | USE_EQUIP);
+    return has_action_item(obj_can_throw, USE_INVEN | USE_QUIVER | USE_FLOOR | USE_EQUIP);
 }
 
 static struct object *dragon_breath_armour(void)
