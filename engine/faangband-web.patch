@@ -297,7 +297,7 @@ index d09e0ed..913d42d 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..c0a1ed3 100644
+index 626df6b..b8dff29 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -310,7 +310,17 @@ index 626df6b..c0a1ed3 100644
  
  /**
   * Move house to the current town
-@@ -126,7 +129,7 @@ void do_cmd_move_house(struct command *cmd)
+@@ -116,6 +119,9 @@ void do_cmd_move_house(struct command *cmd)
+ 		/* Write message */
+ 		history_add(player, format("Moved house to %s.", town),
+ 					HIST_PLAYER_MOVE);
++#ifdef __EMSCRIPTEN__
++		web_mark_checkpoint_dirty();
++#endif
+ 	} else {
+ 		msg("You can only move to another town!");
+ 	}
+@@ -126,7 +132,7 @@ void do_cmd_move_house(struct command *cmd)
  /**
   * Get the direction a path is heading
   */
@@ -319,7 +329,7 @@ index 626df6b..c0a1ed3 100644
  {
  	if (feat == FEAT_LESS_NORTH) return "north";
  	if (feat == FEAT_MORE_NORTH) return "north";
-@@ -1133,11 +1136,6 @@ void do_cmd_disarm(struct command *cmd)
+@@ -1133,11 +1139,6 @@ void do_cmd_disarm(struct command *cmd)
   */
  static void do_cmd_set_trap(struct loc grid)
  {
@@ -331,7 +341,7 @@ index 626df6b..c0a1ed3 100644
  	if (player->timed[TMD_BLIND] || no_light(player)) {
  		msg("You can not see to set a trap.");
  		return;
-@@ -1148,8 +1146,7 @@ static void do_cmd_set_trap(struct loc grid)
+@@ -1148,8 +1149,7 @@ static void do_cmd_set_trap(struct loc grid)
  		return;
  	}
  
@@ -341,7 +351,7 @@ index 626df6b..c0a1ed3 100644
  		msg("You must disarm an existing trap to free up your equipment.");
  		return;
  	}
-@@ -1242,6 +1239,26 @@ void do_cmd_alter(struct command *cmd)
+@@ -1242,6 +1242,26 @@ void do_cmd_alter(struct command *cmd)
  	if (cmd_get_direction(cmd, "direction", &dir, false) != CMD_OK)
  		return;
  
@@ -368,7 +378,7 @@ index 626df6b..c0a1ed3 100644
  	do_cmd_alter_aux(dir);
  }
  
-@@ -1300,14 +1317,41 @@ void move_player(int dir, bool disarm)
+@@ -1300,14 +1320,41 @@ void move_player(int dir, bool disarm)
  	/* Many things can happen on movement */
  	if (m_idx > 0) {
  		/* Attack monsters */
@@ -410,7 +420,7 @@ index 626df6b..c0a1ed3 100644
  	} else if (((trap && disarm) || door) && square_isknown(cave, grid)) {
  		/* Auto-repeat if not already repeating */
  		if (cmd_get_nrepeats() == 0)
-@@ -1379,6 +1423,8 @@ void move_player(int dir, bool disarm)
+@@ -1379,6 +1426,8 @@ void move_player(int dir, bool disarm)
  		if (player->upkeep->running
  				&& !player->upkeep->running_firststep
  				&& old_dtrap && !new_dtrap) {
@@ -419,7 +429,7 @@ index 626df6b..c0a1ed3 100644
  			disturb(player);
  			/* No move made so no energy spent. */
  			player->upkeep->energy_use = 0;
-@@ -1724,54 +1770,132 @@ void do_cmd_navigate_up(struct command *cmd)
+@@ -1724,54 +1773,132 @@ void do_cmd_navigate_up(struct command *cmd)
  	msg("No known path to upstairs.");
  }
  
@@ -578,7 +588,25 @@ index 626df6b..c0a1ed3 100644
  }
  
  
-@@ -1868,8 +1992,6 @@ void do_cmd_rest(struct command *cmd)
+@@ -1825,12 +1952,11 @@ void do_cmd_hold(struct command *cmd)
+ 			return;
+ 		}
+ 		disturb(player);
+-		event_signal(EVENT_ENTER_STORE);
+-		event_remove_handler_type(EVENT_ENTER_STORE);
+-		event_signal(EVENT_USE_STORE);
+-		event_remove_handler_type(EVENT_USE_STORE);
+-		event_signal(EVENT_LEAVE_STORE);
+-		event_remove_handler_type(EVENT_LEAVE_STORE);
++#ifdef __EMSCRIPTEN__
++		web_request_store();
++#else
++		player_visit_store();
++#endif
+ 
+ 		/* Turn will be taken exiting the shop */
+ 		player->upkeep->energy_use = 0;
+@@ -1868,8 +1994,6 @@ void do_cmd_rest(struct command *cmd)
  
  	/* Do some upkeep on the first turn of rest */
  	if (!player_is_resting(player)) {
@@ -587,7 +615,7 @@ index 626df6b..c0a1ed3 100644
  		/* If a number of turns was entered, remember it */
  		if (n > 1)
  			player_set_resting_repeat_count(player, n);
-@@ -1878,17 +2000,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1878,17 +2002,9 @@ void do_cmd_rest(struct command *cmd)
  			n = player_get_resting_repeat_count(player);
  	}
  
@@ -606,7 +634,7 @@ index 626df6b..c0a1ed3 100644
  	/* Prepare to continue, or cancel and clean up */
  	if (player_resting_count(player) > 0) {
  		cmdq_push(CMD_REST);
-@@ -2033,6 +2147,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2033,6 +2149,7 @@ void do_cmd_mon_command(struct command *cmd)
  	struct monster_lore *lore = NULL;
  	char m_name[80];
  
@@ -614,7 +642,7 @@ index 626df6b..c0a1ed3 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2056,7 +2171,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2056,7 +2173,7 @@ void do_cmd_mon_command(struct command *cmd)
  
  			/* Choose a target monster */
  			target_set_monster(NULL);
@@ -2105,8 +2133,32 @@ index 7679b38..e9d32b4 100644
  void run_step(int dir);
  
  #endif /* !PLAYER_PATH_H */
+diff --git a/src/player-properties.c b/src/player-properties.c
+index c87c67e..64a731c 100644
+--- a/src/player-properties.c
++++ b/src/player-properties.c
+@@ -23,6 +23,9 @@
+ #include "player-history.h"
+ #include "player-properties.h"
+ #include "game-input.h"
++#ifdef __EMSCRIPTEN__
++#include "ui-input.h"
++#endif
+ 
+ /**
+  * ------------------------------------------------------------------------
+@@ -102,6 +105,9 @@ void gain_specialty(void)
+ 
+ 		/* Redraw Study Status */
+ 		player->upkeep->redraw |= (PR_STUDY);
++#ifdef __EMSCRIPTEN__
++		web_mark_checkpoint_dirty();
++#endif
+ 	}
+ }
+ 
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..3812aba 100644
+index d64a083..33c6639 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
 @@ -291,9 +291,7 @@ int player_apply_damage_reduction(struct player *p, int dam)
@@ -2181,7 +2233,24 @@ index d64a083..3812aba 100644
  			/* Stop resting */
  			disturb(p);
  	} else if (p->upkeep->resting == REST_SOME_POINTS) {
-@@ -1851,6 +1860,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+@@ -1839,6 +1848,16 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+ 	p->upkeep->create_stair = 0;
+ }
+ 
++void player_visit_store(void)
++{
++	event_signal(EVENT_ENTER_STORE);
++	event_remove_handler_type(EVENT_ENTER_STORE);
++	event_signal(EVENT_USE_STORE);
++	event_remove_handler_type(EVENT_USE_STORE);
++	event_signal(EVENT_LEAVE_STORE);
++	event_remove_handler_type(EVENT_LEAVE_STORE);
++}
++
+ /*
+  * Take care of bookkeeping after moving the player with monster_swap().
+  *
+@@ -1851,6 +1870,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
  void player_handle_post_move(struct player *p, bool eval_trap,
  		bool is_involuntary)
  {
@@ -2191,7 +2260,25 @@ index d64a083..3812aba 100644
  	/* Handle store doors, or notice objects */
  	if (square_isshop(cave, p->grid)) {
  		if ((player_is_shapechanged(p) &&
-@@ -1904,6 +1916,29 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1862,12 +1884,11 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+ 		if (is_involuntary) {
+ 			cmdq_flush();
+ 		}
+-		event_signal(EVENT_ENTER_STORE);
+-		event_remove_handler_type(EVENT_ENTER_STORE);
+-		event_signal(EVENT_USE_STORE);
+-		event_remove_handler_type(EVENT_USE_STORE);
+-		event_signal(EVENT_LEAVE_STORE);
+-		event_remove_handler_type(EVENT_LEAVE_STORE);
++#ifdef __EMSCRIPTEN__
++		web_request_store();
++#else
++		player_visit_store();
++#endif
+ 	} else {
+ 		if (is_involuntary) {
+ 			cmdq_flush();
+@@ -1904,6 +1925,29 @@ void player_handle_post_move(struct player *p, bool eval_trap,
  	search(p);
  }
  
@@ -2221,7 +2308,7 @@ index d64a083..3812aba 100644
  /*
   * Something has happened to disturb the player.
   *
-@@ -1914,17 +1949,20 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1914,17 +1958,20 @@ void player_handle_post_move(struct player *p, bool eval_trap,
   */
  void disturb(struct player *p)
  {
@@ -2244,7 +2331,7 @@ index d64a083..3812aba 100644
  		p->upkeep->running = 0;
  		mem_free(p->upkeep->steps);
  		p->upkeep->steps = NULL;
-@@ -1942,6 +1980,9 @@ void disturb(struct player *p)
+@@ -1942,6 +1989,9 @@ void disturb(struct player *p)
  
  	/* Flush input */
  	event_signal(EVENT_INPUT_FLUSH);
@@ -2254,7 +2341,7 @@ index d64a083..3812aba 100644
  }
  
  /**
-@@ -1963,9 +2004,11 @@ void search(struct player *p)
+@@ -1963,9 +2013,11 @@ void search(struct player *p)
  
  			/* Secret doors */
  			if (square_issecretdoor(cave, grid)) {
@@ -2268,7 +2355,7 @@ index d64a083..3812aba 100644
  			}
  
  			/* Traps on chests */
-@@ -1976,9 +2019,11 @@ void search(struct player *p)
+@@ -1976,9 +2028,11 @@ void search(struct player *p)
  				}
  
  				if (obj->known->pval != obj->pval) {
@@ -2283,7 +2370,7 @@ index d64a083..3812aba 100644
  			}
  		}
 diff --git a/src/player-util.h b/src/player-util.h
-index 697b017..4cd5872 100644
+index 697b017..4b79292 100644
 --- a/src/player-util.h
 +++ b/src/player-util.h
 @@ -115,6 +115,7 @@ void player_resting_set_count(struct player *p, int16_t count);
@@ -2294,8 +2381,11 @@ index 697b017..4cd5872 100644
  void player_resting_complete_special(struct player *p);
  int player_get_resting_repeat_count(struct player *p);
  void player_set_resting_repeat_count(struct player *p, int16_t count);
-@@ -127,6 +128,8 @@ bool player_is_immune(const struct player_state state, int element);
+@@ -125,8 +126,11 @@ bool player_resists_effects(const struct player_state state, int element);
+ bool player_resists_strongly(const struct player_state state, int element);
+ bool player_is_immune(const struct player_state state, int element);
  void player_place(struct chunk *c, struct player *p, struct loc grid);
++void player_visit_store(void);
  void player_handle_post_move(struct player *p, bool eval_trap,
  		bool is_involuntary);
 +void clear_explore_marks(struct player *p);
@@ -4641,7 +4731,7 @@ index d805f11..8d5dce6 100644
  /**
   * Convert a keypress into something the user can read (not designed to be used
 diff --git a/src/ui-game.c b/src/ui-game.c
-index e0133fd..5ba48ac 100644
+index e0133fd..931d95b 100644
 --- a/src/ui-game.c
 +++ b/src/ui-game.c
 @@ -33,6 +33,7 @@
@@ -4926,7 +5016,15 @@ index e0133fd..5ba48ac 100644
  					if (start_game(new_game)) {
  						break;
  					}
-@@ -960,6 +1083,14 @@ void play_game(enum game_mode_type mode)
+@@ -955,11 +1078,22 @@ void play_game(enum game_mode_type mode)
+ 			pre_turn_refresh();
+ 			cmd_get_hook(CTX_GAME);
+ 			run_game_loop();
++#ifdef __EMSCRIPTEN__
++			web_open_pending_store();
++#endif
+ 		}
+ 
  		/* Close game on death or quitting */
  		close_game(true);
  
@@ -4941,7 +5039,7 @@ index e0133fd..5ba48ac 100644
  		if (!play_again) break;
  
  		cleanup_angband();
-@@ -1024,6 +1155,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
+@@ -1024,6 +1158,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
  	return result;
  }
  
@@ -4961,7 +5059,7 @@ index e0133fd..5ba48ac 100644
  /**
   * Save the game.
   */
-@@ -1048,7 +1192,7 @@ bool save_game_checked(void)
+@@ -1048,7 +1195,7 @@ bool save_game_checked(void)
  	disturb(player);
  
  	/* Clear messages */
@@ -4970,7 +5068,7 @@ index e0133fd..5ba48ac 100644
  
  	/* Handle stuff */
  	handle_stuff(player);
-@@ -1062,18 +1206,6 @@ bool save_game_checked(void)
+@@ -1062,18 +1209,6 @@ bool save_game_checked(void)
  	/* The player is not dead */
  	my_strcpy(player->died_from, "(saved)", sizeof(player->died_from));
  
@@ -4989,7 +5087,7 @@ index e0133fd..5ba48ac 100644
  	/* Save the window prefs */
  	path_build(path, sizeof(path), ANGBAND_DIR_USER, "window.prf");
  	if (!prefs_save(path, option_dump, "Dump window settings"))
-@@ -1088,6 +1220,15 @@ bool save_game_checked(void)
+@@ -1088,6 +1223,15 @@ bool save_game_checked(void)
  		event_signal(EVENT_MESSAGE_FLUSH);
  	}
  
@@ -5005,7 +5103,7 @@ index e0133fd..5ba48ac 100644
  	/* Refresh */
  	Term_fresh();
  
-@@ -1104,10 +1245,8 @@ bool save_game_checked(void)
+@@ -1104,10 +1248,8 @@ bool save_game_checked(void)
   * \param prompt_failed_save If true, prompt the user to retry if saving fails.
   * Otherwise, no prompt is issued.
   *
@@ -5018,7 +5116,7 @@ index e0133fd..5ba48ac 100644
   */
  void close_game(bool prompt_failed_save)
  {
-@@ -1137,19 +1276,28 @@ void close_game(bool prompt_failed_save)
+@@ -1137,19 +1279,28 @@ void close_game(bool prompt_failed_save)
  	/* Handle death or life */
  	if (player->is_dead) {
  		death_knowledge(player);
@@ -5048,7 +5146,7 @@ index e0133fd..5ba48ac 100644
  	} else {
  		/* Save the game */
  		while (prompting && !save_game_checked()) {
-@@ -1159,6 +1307,10 @@ void close_game(bool prompt_failed_save)
+@@ -1159,6 +1310,10 @@ void close_game(bool prompt_failed_save)
  			}
  		}
  
@@ -5059,7 +5157,7 @@ index e0133fd..5ba48ac 100644
  		if (Term->mapped_flag && !terms_disconnecting) {
  			struct keypress ch;
  
-@@ -1167,6 +1319,7 @@ void close_game(bool prompt_failed_save)
+@@ -1167,6 +1322,7 @@ void close_game(bool prompt_failed_save)
  			if (ch.code != ESCAPE)
  				predict_score(false);
  		}
@@ -5712,10 +5810,10 @@ index 516b0d7..d5be305 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..bdf1f56 100644
+index 1182f0e..6c5cd6d 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,143 @@
+@@ -24,6 +24,146 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -5844,6 +5942,9 @@ index 1182f0e..bdf1f56 100644
 +void web_set_menu_card(struct textblock *tb);
 +void web_set_row_group(const char *name, bool collapsible);
 +void web_set_row_symbol(int attr, wchar_t symbol);
++void web_mark_checkpoint_dirty(void);
++void web_request_store(void);
++void web_open_pending_store(void);
 +void web_enter_store_menu(void);
 +void web_leave_store_menu(void);
 +void web_add_menu_row(int index, const char *name, const char *detail,
@@ -5859,7 +5960,7 @@ index 1182f0e..bdf1f56 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +204,10 @@ struct command_list
+@@ -67,6 +207,10 @@ struct command_list
  	int keymap;
  };
  
@@ -5870,7 +5971,7 @@ index 1182f0e..bdf1f56 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +245,7 @@ ui_event inkey_m(void);
+@@ -104,6 +248,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -5878,7 +5979,7 @@ index 1182f0e..bdf1f56 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +256,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +259,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
