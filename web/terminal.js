@@ -485,15 +485,16 @@ function draw() {
         const cursor = selected ? selected.y * source.width + selected.x : source.cursor;
         const path = aiming && view !== views.terminal ? context.aimPath : undefined;
         const marks = map && !exploring && world?.mapStatus?.discoveries;
-        const discoveries = marks && source.player?.placeId === world.placeId &&
-            source.player.x === marks.x && source.player.y === marks.y ? marks.cells : undefined;
+        const player = source.player;
+        const discoveries = marks && player && player.placeId === world.placeId &&
+            player.x === marks.x && player.y === marks.y ? marks.cells : undefined;
         const frameStop = showDiscoveries && discoveries?.size && !exploreCamera.framed;
         const mapActions = view === views.map ? context.mapCell?.actions : undefined;
         const choosing = view === views.map ? mapDirectionAction : undefined;
         const previousGrid = view.gridElement;
         const cursorCell = mode === "target" && cursor >= 0 ?
             { x: cursor % source.width, y: Math.floor(cursor / source.width) } : undefined;
-        let cell = map ? listCell ?? source.player : cursorCell ?? target ?? context.player;
+        let cell = map ? listCell ?? player : cursorCell ?? target ?? context.player;
         if (mode === "locate" && region && (!cell || !containsCell(region, cell))) {
             cell = { x: region.x + Math.floor(region.width / 2), y: region.y + Math.floor(region.height / 2) };
         }
@@ -515,7 +516,7 @@ function draw() {
             if (cell && !frameStop && (centerPending || focusChanged || sizeChanged || graphicsChanged)) {
                 const reading = context.listSelection?.reading;
                 centerCell(view, selected?.actions ? selected : cell,
-                    listCell && reading ? source.player : undefined, listCell && !reading);
+                    listCell && reading ? player : undefined, listCell && !reading);
             }
             if (showDiscoveries && discoveries?.size) exploreCamera.update(view, discoveries);
             else discoveryArrow.hidden = true;
@@ -1564,6 +1565,8 @@ function showEarlierMessages(count) {
 }
 
 function renderJournal() {
+    const notice = main.classList.contains("in-world") && !!journalEntries?.at(-1)?.notice;
+    journal.classList.toggle("notice", notice);
     if (journalPrompt || !journalEntries?.length) {
         showEarlierMessages(0);
         if (latestMessage.childElementCount || latestMessage.textContent !== journalPrompt) {
@@ -1572,7 +1575,7 @@ function renderJournal() {
         return;
     }
     const lines = Number(getComputedStyle(journal).getPropertyValue("--journal-lines"));
-    let first = Math.max(0, journalEntries.length - lines);
+    let first = Math.max(0, journalEntries.length - (notice ? 1 : lines));
     latestMessage.replaceChildren(...journalEntries.slice(first).map(journalEntry));
     showEarlierMessages(first);
     while (latestMessage.childElementCount > 1 && latestMessage.scrollHeight > latestMessage.clientHeight) {

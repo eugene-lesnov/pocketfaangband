@@ -1,8 +1,8 @@
 diff --git a/docs/command.rst b/docs/command.rst
-index 8e4f3b3..931764c 100644
+index 8e4f3b3..3a3677a 100644
 --- a/docs/command.rst
 +++ b/docs/command.rst
-@@ -141,6 +141,31 @@ Go down staircase or along a path (``>``)
+@@ -141,6 +141,33 @@ Go down staircase or along a path (``>``)
    will take you on a path to a more dangerous level. See "Go Up Staircase" for
    more info. This command takes some energy.
  
@@ -21,11 +21,13 @@ index 8e4f3b3..931764c 100644
 +  level if they are reachable. The usual pickup rules apply, including
 +  limits such as ``=g5``. Ignored items are skipped.
 +
-+  Exploration stops with "Something is here." when you notice a monster,
-+  staircase, wilderness path, trap, secret door, or other new item of interest. Several
-+  discoveries on the same step give one message. Pressing ``p`` again
-+  lets you pass items you have already seen. Other disturbances can
-+  also stop exploration.
++  Exploration stops when you notice a monster, staircase, wilderness path,
++  trap, secret door, or other new item of interest. One message describes
++  the discoveries and gives their positions relative to you, using the same
++  coordinates as Look. If you notice three or more things at once, the
++  message describes one (a monster if present) and counts the others.
++  Pressing ``p`` again lets you pass items you have already seen. Other
++  disturbances can also stop exploration.
 +  When no route remains, exploration reports whether a known obstacle
 +  separates you from an unexplored area and whether any known items for
 +  pickup are out of reach. Press Escape to interrupt resting or movement,
@@ -246,7 +248,7 @@ index 12be9ba..a555977 100644
    #    Check time                      ^c   (special - break)
    $    Move house                      ^d   Ignore an item
 diff --git a/src/Makefile.inc b/src/Makefile.inc
-index 93b67e9..278013d 100644
+index 93b67e9..6aacd7e 100644
 --- a/src/Makefile.inc
 +++ b/src/Makefile.inc
 @@ -746,7 +746,7 @@ depgen:
@@ -258,11 +260,20 @@ index 93b67e9..278013d 100644
   list-projections.h store.h
  ./obj-list.o: obj-list.c angband.h h-basic.h z-bitflag.h z-form.h z-virt.h \
   z-color.h z-util.h z-rand.h config.h game-event.h z-type.h message.h \
+@@ -1001,7 +1001,7 @@ depgen:
+  list-elements.h list-origins.h option.h list-options.h \
+  list-player-flags.h cave.h list-square-flags.h list-terrain-flags.h \
+  cmd-core.h game-input.h game-world.h list-localities.h list-topography.h \
+- generate.h monster.h target.h mon-predicate.h mon-timed.h \
++ generate.h mon-desc.h monster.h target.h mon-predicate.h mon-timed.h \
+  list-mon-timed.h mon-blows.h list-mon-temp-flags.h list-mon-race-flags.h \
+  list-mon-spells.h list-room-flags.h init.h datafile.h parser.h \
+  list-parser-errors.h obj-chest.h obj-gear.h list-equip-slots.h \
 diff --git a/src/cave-square.c b/src/cave-square.c
-index 70f1069..36dbef7 100644
+index 70f1069..2c666e1 100644
 --- a/src/cave-square.c
 +++ b/src/cave-square.c
-@@ -1534,8 +1534,19 @@ void square_set_feat(struct chunk *c, struct loc grid, int feat)
+@@ -1534,8 +1534,22 @@ void square_set_feat(struct chunk *c, struct loc grid, int feat)
   */
  static void square_set_known_feat(struct chunk *c, struct loc grid, int feat)
  {
@@ -276,7 +287,10 @@ index 70f1069..36dbef7 100644
 +
 +	if (feat != FEAT_NONE && (square_isstairs(c, grid) || square_ispath(c, grid)) &&
 +			square_isseen(c, grid)) {
-+		notice_explore_discovery(player, grid);
++		char name[80];
++		strnfmt(name, sizeof(name), "%s%s", square_apparent_look_prefix(c, grid),
++			square_apparent_name(c, grid));
++		notice_explore_discovery(player, grid, name, false);
 +	}
 +	known->explore_neighbors = 0;
 +	known->feat = feat;
@@ -297,7 +311,7 @@ index d09e0ed..913d42d 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..b8dff29 100644
+index 626df6b..d7a9193 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -383,7 +397,7 @@ index 626df6b..b8dff29 100644
  	if (m_idx > 0) {
  		/* Attack monsters */
 +		if (player->upkeep->exploring && monster_is_obvious(mon)) {
-+			notice_explore_discovery(player, grid);
++			notice_explore_monster(player, mon);
 +			disturb(player);
 +			player->upkeep->energy_use = 0;
 +			return;
@@ -499,7 +513,7 @@ index 626df6b..b8dff29 100644
 +	for (int i = 1; i < cave_monster_max(cave); ++i) {
 +		const struct monster *mon = cave_monster(cave, i);
 +		if (mon->race && monster_is_obvious(mon) && monster_is_in_view(mon))
-+			notice_explore_discovery(player, mon->grid);
++			notice_explore_monster(player, mon);
 +	}
 +	if (upkeep->explore_discovery) {
 +		disturb(player);
@@ -1219,7 +1233,7 @@ index 9e205da..9b77437 100644
  		return effect_do(shape->breath->effect, source_player(), NULL, &ident,
  						 true, dir, 0, 0, NULL);
 diff --git a/src/game-world.c b/src/game-world.c
-index b33a198..e11cca9 100644
+index b33a198..cbccdff 100644
 --- a/src/game-world.c
 +++ b/src/game-world.c
 @@ -228,6 +228,15 @@ int themed_level_index(const char *name)
@@ -1248,30 +1262,39 @@ index b33a198..e11cca9 100644
  		/* Use some energy */
  		player->energy -= player->upkeep->energy_use;
  
-@@ -1081,8 +1093,10 @@ void process_player(void)
+@@ -1081,8 +1093,11 @@ void process_player(void)
  		}
  
  		/* Get a command from the queue if there is one */
 -		if (!cmdq_pop(CTX_GAME))
+-			break;
 +		if (!cmdq_pop(CTX_GAME)) {
-+			player->upkeep->explore_discovery = false;
- 			break;
++			notice_stuff(player);
++			finish_explore_discoveries(player);
++			return;
 +		}
  
  		if (!player->upkeep->playing)
  			break;
-@@ -1167,6 +1181,11 @@ void on_new_level(void)
+@@ -1167,6 +1182,9 @@ void on_new_level(void)
   * Housekeeping on leaving a level
   */
  static void on_leave_level(void) {
-+	clear_explore_marks(player);
-+	player->upkeep->explore_discovery = false;
 +	if (player->upkeep->exploring)
 +		disturb(player);
 +
  	/* Cancel any command */
  	player_clear_timed(player, TMD_COMMAND, false, false);
  
+@@ -1177,6 +1195,8 @@ static void on_leave_level(void) {
+ 	notice_stuff(player);
+ 	update_stuff(player);
+ 	redraw_stuff(player);
++	finish_explore_discoveries(player);
++	clear_explore_marks(player);
+ 
+ 	/* Flush messages */
+ 	event_signal(EVENT_MESSAGE_FLUSH);
 diff --git a/src/game-world.h b/src/game-world.h
 index 9ec66de..cbfe07d 100644
 --- a/src/game-world.h
@@ -1422,6 +1445,42 @@ index f10bf7d..01f06bc 100644
  void message_add(const char *str, uint16_t type);
  const char *message_str(uint16_t age);
  uint16_t message_count(uint16_t age);
+diff --git a/src/mon-desc.c b/src/mon-desc.c
+index fc7a311..ee07bc3 100644
+--- a/src/mon-desc.c
++++ b/src/mon-desc.c
+@@ -86,7 +86,8 @@ void get_mon_name(char *buf, size_t buflen, const struct monster_race *race,
+  * Reflexives are acquired by requesting Objective plus Possessive.
+  *
+  * Note that "offscreen" monsters will get a special "(offscreen)"
+- * notation in their name if they are visible but offscreen.  This
++ * notation in their name if they are visible but offscreen, unless
++ * MDESC_NO_OFFSCREEN is set.  This
+  * may look silly with possessives, as in "the rat's (offscreen)".
+  * Perhaps the "offscreen" descriptor should be abbreviated.
+  *
+@@ -257,7 +258,7 @@ void monster_desc(char *desc, size_t max, const struct monster *mon, int mode)
+ 		}
+ 
+ 		/* Mention "offscreen" monsters */
+-		if (!panel_contains(mon->grid.y, mon->grid.x)) {
++		if (!(mode & MDESC_NO_OFFSCREEN) && !panel_contains(mon->grid.y, mon->grid.x)) {
+ 			my_strcat(desc, " (offscreen)", max);
+ 		}
+ 	}
+diff --git a/src/mon-desc.h b/src/mon-desc.h
+index a55a50b..8991689 100644
+--- a/src/mon-desc.h
++++ b/src/mon-desc.h
+@@ -38,6 +38,8 @@
+ 					"Wormtongue, Agent of Saruman" as an
+ 					example, add a comma after the name */
+ 
++#define MDESC_NO_OFFSCREEN 0x400
++
+ /* "someone", "something", or "the kobold" at the start of a message */
+ #define MDESC_STANDARD  (MDESC_CAPITAL | MDESC_IND_HID | MDESC_PRO_HID | MDESC_COMMA)
+ 
 diff --git a/src/mon-make.c b/src/mon-make.c
 index 006158f..0508416 100644
 --- a/src/mon-make.c
@@ -1466,7 +1525,7 @@ index d7801f0..20fe748 100644
  
  	/* Out of options - monster is paralyzed by fear (unless attacked) */
 diff --git a/src/mon-util.c b/src/mon-util.c
-index 38314c7..cb364f6 100644
+index 38314c7..e8d26b6 100644
 --- a/src/mon-util.c
 +++ b/src/mon-util.c
 @@ -495,7 +495,7 @@ void update_mon(struct monster *mon, struct chunk *c, bool full)
@@ -1492,7 +1551,7 @@ index 38314c7..cb364f6 100644
  	m1 = cave->squares[grid1.y][grid1.x].mon;
  	m2 = cave->squares[grid2.y][grid2.x].mon;
  
-+	if (m1 < 0 || m2 < 0)
++	if ((m1 < 0 || m2 < 0) && !player->upkeep->explore_discovery)
 +		clear_explore_marks(player);
 +
  	/* Update grids */
@@ -1635,7 +1694,7 @@ index 61c8848..cb984d3 100644
  	if (!pack_is_overfull()) return;
  
 diff --git a/src/obj-knowledge.c b/src/obj-knowledge.c
-index 13e6d7a..7c71f82 100644
+index 13e6d7a..8b86352 100644
 --- a/src/obj-knowledge.c
 +++ b/src/obj-knowledge.c
 @@ -18,6 +18,7 @@
@@ -1656,7 +1715,7 @@ index 13e6d7a..7c71f82 100644
  
  	/* Make new known objects, fully know sensed ones, relocate old ones */
  	if (known_obj == NULL) {
-@@ -1012,6 +1016,13 @@ void object_see(struct player *p, struct object *obj)
+@@ -1012,6 +1016,16 @@ void object_see(struct player *p, struct object *obj)
  			pile_insert_end(&p->cave->squares[grid.y][grid.x].obj, known_obj);
  		}
  	}
@@ -1664,8 +1723,11 @@ index 13e6d7a..7c71f82 100644
 +	if (discovery && square_isseen(cave, grid) && !ignore_item_ok(p, obj)) {
 +		if (auto_pickup_okay(obj) > 0)
 +			p->upkeep->step_count = 0;
-+		else
-+			notice_explore_discovery(p, grid);
++		else {
++			char name[160];
++			object_desc(name, sizeof(name), obj, ODESC_PREFIX | ODESC_NO_SEEN, p);
++			notice_explore_discovery(p, grid, name, false);
++		}
 +	}
  }
  
@@ -2178,10 +2240,18 @@ index c87c67e..64a731c 100644
  }
  
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..33c6639 100644
+index d64a083..ec512be 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
-@@ -291,9 +291,7 @@ int player_apply_damage_reduction(struct player *p, int dam)
+@@ -23,6 +23,7 @@
+ #include "game-world.h"
+ #include "generate.h"
+ #include "init.h"
++#include "mon-desc.h"
+ #include "mon-predicate.h"
+ #include "obj-chest.h"
+ #include "obj-gear.h"
+@@ -291,9 +292,7 @@ int player_apply_damage_reduction(struct player *p, int dam)
   * \param kb_str is the null-terminated string describing the cause of the
   * damage.
   *
@@ -2192,7 +2262,7 @@ index d64a083..33c6639 100644
   */
  void take_hit(struct player *p, int dam, const char *kb_str)
  {
-@@ -354,7 +352,9 @@ void take_hit(struct player *p, int dam, const char *kb_str)
+@@ -354,7 +353,9 @@ void take_hit(struct player *p, int dam, const char *kb_str)
  			} else {
  				/* Note death */
  				msgt(MSG_DEATH, "You die.");
@@ -2202,7 +2272,7 @@ index d64a083..33c6639 100644
  
  				/* No longer a winner */
  				p->total_winner = false;
-@@ -1240,11 +1240,15 @@ bool player_get_resume_normal_shape(struct player *p, struct command *cmd)
+@@ -1240,11 +1241,15 @@ bool player_get_resume_normal_shape(struct player *p, struct command *cmd)
  {
  	if (player_is_shapechanged(p)) {
  		msg("You cannot do this while in %s form.", p->shape->name);
@@ -2218,7 +2288,7 @@ index d64a083..33c6639 100644
  
  		// Change back to normal shape
  		if (answer == 'y' || answer == 'r') {
-@@ -1706,6 +1710,18 @@ void player_resting_step_turn(struct player *p)
+@@ -1706,6 +1711,18 @@ void player_resting_step_turn(struct player *p)
  	player_turns_rested++;
  }
  
@@ -2237,7 +2307,7 @@ index d64a083..33c6639 100644
  /**
   * Handle the conditions for conditional resting (resting with the REST_
   * constants).
-@@ -1720,14 +1736,7 @@ void player_resting_complete_special(struct player *p)
+@@ -1720,14 +1737,7 @@ void player_resting_complete_special(struct player *p)
  			/* Stop resting */
  			disturb(p);
  	} else if (p->upkeep->resting == REST_COMPLETE) {
@@ -2253,7 +2323,7 @@ index d64a083..33c6639 100644
  			/* Stop resting */
  			disturb(p);
  	} else if (p->upkeep->resting == REST_SOME_POINTS) {
-@@ -1839,6 +1848,16 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+@@ -1839,6 +1849,16 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
  	p->upkeep->create_stair = 0;
  }
  
@@ -2270,7 +2340,7 @@ index d64a083..33c6639 100644
  /*
   * Take care of bookkeeping after moving the player with monster_swap().
   *
-@@ -1851,6 +1870,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+@@ -1851,6 +1871,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
  void player_handle_post_move(struct player *p, bool eval_trap,
  		bool is_involuntary)
  {
@@ -2280,7 +2350,7 @@ index d64a083..33c6639 100644
  	/* Handle store doors, or notice objects */
  	if (square_isshop(cave, p->grid)) {
  		if ((player_is_shapechanged(p) &&
-@@ -1862,12 +1884,11 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1862,12 +1885,11 @@ void player_handle_post_move(struct player *p, bool eval_trap,
  		if (is_involuntary) {
  			cmdq_flush();
  		}
@@ -2298,19 +2368,21 @@ index d64a083..33c6639 100644
  	} else {
  		if (is_involuntary) {
  			cmdq_flush();
-@@ -1904,6 +1925,29 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1904,6 +1926,100 @@ void player_handle_post_move(struct player *p, bool eval_trap,
  	search(p);
  }
  
 +void clear_explore_marks(struct player *p)
 +{
-+	if (p->upkeep->explore_marks)
-+		p->upkeep->explore_marks->n = 0;
++	p->upkeep->explore_find_count = 0;
++	p->upkeep->explore_monster_count = 0;
 +}
 +
-+bool notice_explore_discovery(struct player *p, struct loc grid)
++bool notice_explore_discovery(struct player *p, struct loc grid,
++		const char *name, bool is_monster)
 +{
 +	struct player_upkeep *upkeep = p->upkeep;
++	int index;
 +
 +	if (!upkeep->exploring && !upkeep->explore_discovery)
 +		return false;
@@ -2318,17 +2390,86 @@ index d64a083..33c6639 100644
 +	if (!upkeep->explore_discovery)
 +		clear_explore_marks(p);
 +	upkeep->explore_discovery = true;
-+	if (!upkeep->explore_marks)
-+		upkeep->explore_marks = point_set_new(4);
-+	if (!point_set_contains(upkeep->explore_marks, grid))
-+		add_to_point_set(upkeep->explore_marks, grid);
++
++	index = upkeep->explore_find_count;
++	if (index == upkeep->explore_find_capacity) {
++		upkeep->explore_find_capacity = index ? 2 * index : 4;
++		upkeep->explore_grids = mem_realloc(upkeep->explore_grids,
++			upkeep->explore_find_capacity * sizeof(*upkeep->explore_grids));
++	}
++	if (is_monster) {
++		int first_other = upkeep->explore_monster_count++;
++
++		memmove(upkeep->explore_grids + first_other + 1,
++			upkeep->explore_grids + first_other,
++			(index - first_other) * sizeof(*upkeep->explore_grids));
++		if (first_other == 0 && index > 0) {
++			memcpy(upkeep->explore_names[1], upkeep->explore_names[0],
++				sizeof(upkeep->explore_names[1]));
++		}
++		index = first_other;
++	}
++	upkeep->explore_grids[index] = grid;
++	if (index < (int)N_ELEMENTS(upkeep->explore_names)) {
++		my_strcpy(upkeep->explore_names[index],
++			p->timed[TMD_IMAGE] ? "something strange" : name,
++			sizeof(upkeep->explore_names[index]));
++	}
++	upkeep->explore_find_count++;
 +	return true;
++}
++
++void notice_explore_monster(struct player *p, const struct monster *mon)
++{
++	char name[160];
++
++	monster_desc(name, sizeof(name), mon,
++		MDESC_IND_VIS | MDESC_NO_OFFSCREEN);
++	notice_explore_discovery(p, mon->grid, name, true);
++}
++
++static void describe_explore_find(char *buf, size_t size,
++		const struct player *p, int index)
++{
++	struct loc grid = p->upkeep->explore_grids[index];
++	const char *name = p->upkeep->explore_names[index];
++	char coordinates[32];
++
++	if (loc_eq(p->grid, grid)) {
++		strnfmt(buf, size, "%s at your feet", name);
++	} else {
++		coords_desc(coordinates, sizeof(coordinates), grid.y, grid.x);
++		strnfmt(buf, size, "%s (%s)", name, coordinates);
++	}
++}
++
++void finish_explore_discoveries(struct player *p)
++{
++	struct player_upkeep *upkeep = p->upkeep;
++	char first[192];
++
++	if (!upkeep->explore_discovery)
++		return;
++	upkeep->explore_discovery = false;
++
++	describe_explore_find(first, sizeof(first), p, 0);
++	if (upkeep->explore_find_count == 1) {
++		msgt(MSG_NOTICE, "You notice %s.", first);
++	} else if (upkeep->explore_find_count == 2) {
++		char second[192];
++
++		describe_explore_find(second, sizeof(second), p, 1);
++		msgt(MSG_NOTICE, "You notice %s and %s.", first, second);
++	} else {
++		msgt(MSG_NOTICE, "You notice %s and %d other discoveries.", first,
++			upkeep->explore_find_count - 1);
++	}
 +}
 +
  /*
   * Something has happened to disturb the player.
   *
-@@ -1914,17 +1958,20 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1914,17 +2030,20 @@ void player_handle_post_move(struct player *p, bool eval_trap,
   */
  void disturb(struct player *p)
  {
@@ -2351,22 +2492,12 @@ index d64a083..33c6639 100644
  		p->upkeep->running = 0;
  		mem_free(p->upkeep->steps);
  		p->upkeep->steps = NULL;
-@@ -1942,6 +1989,9 @@ void disturb(struct player *p)
- 
- 	/* Flush input */
- 	event_signal(EVENT_INPUT_FLUSH);
-+
-+	if (was_exploring && p->upkeep->explore_discovery)
-+		msg("Something is here.");
- }
- 
- /**
-@@ -1963,9 +2013,11 @@ void search(struct player *p)
+@@ -1963,9 +2082,11 @@ void search(struct player *p)
  
  			/* Secret doors */
  			if (square_issecretdoor(cave, grid)) {
 -				msg("You have found a secret door.");
-+				if (!notice_explore_discovery(p, grid))
++				if (!notice_explore_discovery(p, grid, "a secret door", false))
 +					msg("You have found a secret door.");
  				place_closed_door(cave, grid);
 -				disturb(p);
@@ -2375,12 +2506,12 @@ index d64a083..33c6639 100644
  			}
  
  			/* Traps on chests */
-@@ -1976,9 +2028,11 @@ void search(struct player *p)
+@@ -1976,9 +2097,11 @@ void search(struct player *p)
  				}
  
  				if (obj->known->pval != obj->pval) {
 -					msg("You have discovered a trap on the chest!");
-+					if (!notice_explore_discovery(p, grid))
++					if (!notice_explore_discovery(p, grid, "a trap on a chest", false))
 +						msg("You have discovered a trap on the chest!");
  					obj->known->pval = obj->pval;
 -					disturb(p);
@@ -2390,7 +2521,7 @@ index d64a083..33c6639 100644
  			}
  		}
 diff --git a/src/player-util.h b/src/player-util.h
-index 697b017..4b79292 100644
+index 697b017..e139c89 100644
 --- a/src/player-util.h
 +++ b/src/player-util.h
 @@ -115,6 +115,7 @@ void player_resting_set_count(struct player *p, int16_t count);
@@ -2401,7 +2532,7 @@ index 697b017..4b79292 100644
  void player_resting_complete_special(struct player *p);
  int player_get_resting_repeat_count(struct player *p);
  void player_set_resting_repeat_count(struct player *p, int16_t count);
-@@ -125,8 +126,11 @@ bool player_resists_effects(const struct player_state state, int element);
+@@ -125,8 +126,15 @@ bool player_resists_effects(const struct player_state state, int element);
  bool player_resists_strongly(const struct player_state state, int element);
  bool player_is_immune(const struct player_state state, int element);
  void player_place(struct chunk *c, struct player *p, struct loc grid);
@@ -2409,34 +2540,41 @@ index 697b017..4b79292 100644
  void player_handle_post_move(struct player *p, bool eval_trap,
  		bool is_involuntary);
 +void clear_explore_marks(struct player *p);
-+bool notice_explore_discovery(struct player *p, struct loc grid);
++void finish_explore_discoveries(struct player *p);
++bool notice_explore_discovery(struct player *p, struct loc grid,
++		const char *name, bool is_monster);
++struct monster;
++void notice_explore_monster(struct player *p, const struct monster *mon);
  void disturb(struct player *p);
  void search(struct player *p);
  bool player_has_monster_in_view(const struct player *p);
 diff --git a/src/player.c b/src/player.c
-index 6989619..a689931 100644
+index 6989619..be42192 100644
 --- a/src/player.c
 +++ b/src/player.c
-@@ -459,6 +459,8 @@ void player_cleanup_members(struct player *p)
+@@ -459,6 +459,7 @@ void player_cleanup_members(struct player *p)
  		mem_free(p->upkeep->quiver);
  		mem_free(p->upkeep->inven);
  		mem_free(p->upkeep->steps);
-+		if (p->upkeep->explore_marks)
-+			point_set_dispose(p->upkeep->explore_marks);
++		mem_free(p->upkeep->explore_grids);
  		mem_free(p->upkeep);
  		p->upkeep = NULL;
  	}
 diff --git a/src/player.h b/src/player.h
-index f83c47f..4f052ba 100644
+index f83c47f..29074c8 100644
 --- a/src/player.h
 +++ b/src/player.h
-@@ -533,6 +533,9 @@ struct player_upkeep {
+@@ -533,6 +533,13 @@ struct player_upkeep {
  
  	int running;			/* Running counter */
  	bool running_firststep;		/* Is this our first step running or following a precomputed path? */
 +	bool exploring;
 +	bool explore_discovery;
-+	struct point_set *explore_marks;
++	int explore_monster_count;
++	int explore_find_count;
++	int explore_find_capacity;
++	struct loc *explore_grids;
++	char explore_names[2][160];
  
  	struct object **quiver;	/* Quiver objects */
  	struct object **inven;	/* Inventory objects */
@@ -2541,10 +2679,41 @@ index 273ffc5..bff6e62 100644
  struct point_set *target_get_monsters(int mode, monster_predicate pred,
  	bool restrict_to_panel);
 diff --git a/src/trap.c b/src/trap.c
-index 9d49e9d..409daaa 100644
+index 9d49e9d..cdf93ba 100644
 --- a/src/trap.c
 +++ b/src/trap.c
-@@ -948,6 +948,11 @@ void monster_hit_trap(struct monster *mon, struct loc grid, bool *death)
+@@ -426,6 +426,7 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
+ 						bool domsg)
+ {
+     int found_trap = 0;
++	bool noticed_while_exploring = false;
+ 	struct trap *trap = square_trap(c, grid);
+     
+     /* Check there is a player trap */
+@@ -454,6 +455,13 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
+ 
+ 			/* We found a trap */
+ 			found_trap++;
++			if (domsg && c == cave) {
++				char name[80];
++				const char *desc = trap->kind->desc;
++
++				strnfmt(name, sizeof(name), "%s %s", is_a_vowel(desc[0]) ? "an" : "a", desc);
++				noticed_while_exploring = notice_explore_discovery(player, grid, name, false);
++			}
+ 		}
+ 		trap = trap->next;
+ 	}
+@@ -461,7 +469,7 @@ bool square_reveal_trap(struct chunk *c, struct loc grid, bool always,
+     /* We found at least one trap */
+     if (found_trap) {
+ 		/* We want to talk about it */
+-		if (domsg) {
++		if (domsg && !noticed_while_exploring) {
+ 			if (found_trap == 1)
+ 				msg("You have found a trap.");
+ 			else
+@@ -948,6 +956,11 @@ void monster_hit_trap(struct monster *mon, struct loc grid, bool *death)
   */
  static struct loc mtrap_grid;
  
@@ -2556,7 +2725,7 @@ index 9d49e9d..409daaa 100644
  static char mtrap_tag(struct menu *menu, int oid)
  {
  	return I2A(oid);
-@@ -974,6 +979,7 @@ static void mtrap_display(struct menu *menu, int oid, bool cursor, int row,
+@@ -974,6 +987,7 @@ static void mtrap_display(struct menu *menu, int oid, bool cursor, int row,
  static bool mtrap_action(struct menu *menu, const ui_event *db, int oid)
  {
  	const struct trap_kind *choice = menu_priv(menu);
@@ -2564,7 +2733,7 @@ index 9d49e9d..409daaa 100644
  
  	/* Remove the old trap */
  	square_remove_all_traps(cave, mtrap_grid);
-@@ -1010,6 +1016,17 @@ static void mtrap_menu_browser(int oid, void *data, const region *loc)
+@@ -1010,6 +1024,17 @@ static void mtrap_menu_browser(int oid, void *data, const region *loc)
  	text_out_wrap = 0;
  }
  
@@ -2582,7 +2751,7 @@ index 9d49e9d..409daaa 100644
  /**
   * Display list of monster traps.
   */
-@@ -1048,10 +1065,10 @@ static bool mtrap_menu(void)
+@@ -1048,10 +1073,10 @@ static bool mtrap_menu(void)
  	}
  
  	/* Clear space */
@@ -2595,7 +2764,7 @@ index 9d49e9d..409daaa 100644
  		mem_free(choice);
  		return false;
  	}
-@@ -1063,7 +1080,12 @@ static bool mtrap_menu(void)
+@@ -1063,7 +1088,12 @@ static bool mtrap_menu(void)
  	/* Set up the menu */
  	menu_init(&menu, MN_SKIN_SCROLL, &menu_f);
  	menu.title = "Choose an advanced monster trap (ESC to cancel):";
@@ -2609,7 +2778,7 @@ index 9d49e9d..409daaa 100644
  	menu.browse_hook = mtrap_menu_browser;
  	menu.flags = MN_DBL_TAP;
  	region_erase_bordered(&area);
-@@ -1078,7 +1100,7 @@ static bool mtrap_menu(void)
+@@ -1078,7 +1108,7 @@ static bool mtrap_menu(void)
  
  	/* Load screen */
  	screen_load();

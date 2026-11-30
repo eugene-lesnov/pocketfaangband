@@ -211,12 +211,12 @@ void web_mark_messages_displayed(void)
     action_messages_pending = false;
 }
 
-EM_JS(void, append_action_message, (const char *message, int type, const char *color), {
+EM_JS(void, append_action_message, (const char *message, int type, const char *color, bool notice), {
     const entries = Module['actionMessages'];
     const text = UTF8ToString(message);
     const previous = entries.at(-1);
     if (previous?.text === text && previous.type === type) previous.count++;
-    else entries.push({ text, type, count: 1, color: UTF8ToString(color) });
+    else entries.push({ text, type, count: 1, color: UTF8ToString(color), notice: !!notice });
 });
 
 bool web_capture_action_message(const char *message, int type)
@@ -226,7 +226,7 @@ bool web_capture_action_message(const char *message, int type)
     web_clear_displayed_messages();
     char color[8];
     web_text_color(color, sizeof(color), message_type_color(type));
-    append_action_message(message, type, color);
+    append_action_message(message, type, color, type == MSG_NOTICE);
     action_messages_pending = true;
     return true;
 }
@@ -1289,8 +1289,12 @@ EM_JS(void, add_map_indicator, (const char *label, const char *color, const char
     });
 });
 
-EM_JS(void, set_explore_marks, (int x, int y, const int *cells, int count), {
-    Module['worldMapStatus'].discoveries = { x, y, cells: new Set(HEAP32.subarray(cells >>> 2, (cells >>> 2) + count)) };
+EM_JS(void, start_explore_discoveries, (int x, int y), {
+    Module['worldMapStatus'].discoveries = { x, y, cells: new Set() };
+});
+
+EM_JS(void, add_explore_discovery, (int cell), {
+    Module['worldMapStatus'].discoveries.cells.add(cell);
 });
 
 static void publish_map_indicator(const char *label, int attr, const char *description)
@@ -1443,17 +1447,16 @@ static void publish_world(bool commands)
 
     start_world_status();
     publish_map_status();
-    const struct point_set *marks = player->upkeep->explore_marks;
-    if (marks && marks->n) {
-        int cells[marks->n], count = 0;
-        for (int i = 0; i < marks->n; ++i) {
-            int x = (marks->pts[i].x - map->offset_x) * tile_width;
-            int y = (marks->pts[i].y - map->offset_y) * tile_height;
-            if (x >= 0 && x < map->wid && y >= 0 && y < map->hgt)
-                cells[count++] = y * map->wid + x;
+    if (player->upkeep->explore_find_count) {
+        start_explore_discoveries((player->grid.x - map->offset_x) * tile_width,
+            (player->grid.y - map->offset_y) * tile_height);
+        for (int i = 0; i < player->upkeep->explore_find_count; ++i) {
+            struct loc grid = player->upkeep->explore_grids[i];
+            int x = (grid.x - map->offset_x) * tile_width;
+            int y = (grid.y - map->offset_y) * tile_height;
+            if (x < 0 || x >= map->wid || y < 0 || y >= map->hgt) continue;
+            add_explore_discovery(y * map->wid + x);
         }
-        set_explore_marks((player->grid.x - map->offset_x) * tile_width,
-            (player->grid.y - map->offset_y) * tile_height, cells, count);
     }
     publish_stats(commands);
     publish_monster_health();
