@@ -29,7 +29,7 @@ const zoomIn = document.querySelector("#zoom-in");
 const hud = document.querySelector("#hud");
 const vitals = document.querySelector("#vitals");
 const hudSummary = document.querySelector("#hud-summary");
-const hudWarning = document.querySelector("#hud-warning");
+const hudOverflow = document.querySelector("#hud-overflow");
 const hudStatusText = document.querySelector("#hud-status-text");
 const hudCell = document.querySelector("#hud-cell");
 const hudCellLight = document.querySelector("#hud-cell-light");
@@ -706,6 +706,21 @@ function renderStatusList(list, statuses) {
     }));
 }
 
+function fitHudConditions() {
+    if (!hudSummary.clientHeight) return;
+    hudOverflow.hidden = true;
+    const items = Array.from(hudSummary.children).slice(0, -1);
+    for (const item of items) item.hidden = false;
+    let shown = items.length;
+    while (shown && hudSummary.scrollHeight > hudSummary.clientHeight) {
+        items[--shown].hidden = true;
+        hudOverflow.textContent = `+${items.length - shown}`;
+        hudOverflow.hidden = false;
+    }
+}
+
+new ResizeObserver(fitHudConditions).observe(hudSummary);
+
 function renderHudSummary(state, previousSpeed) {
     currentPlace.textContent = state.place;
     const { feeling, light, terrain, terrainColor, clock, daytime } = state.mapStatus;
@@ -732,9 +747,23 @@ function renderHudSummary(state, previousSpeed) {
         clearTimeout(speedHighlightTimer);
         speedHighlightTimer = setTimeout(() => hudSummary.classList.remove("speed-changed"), 1200);
     }
-    const warns = state.conditions.some(condition => condition.hudPriority > 0);
-    hudSummary.hidden = hudWarning.hidden = !warns;
-    hudStatusText.textContent = warns ? "Negative effects" : "";
+    const prominent = state.conditions.filter(condition => condition.hudPriority >= 0)
+        .sort((a, b) => b.hudPriority - a.hudPriority);
+    const entries = prominent.length ? prominent : state.conditions;
+    hudSummary.classList.toggle("quiet", !prominent.length);
+    const previous = hudSummary.children;
+    if (previous.length !== entries.length + 1 || entries.some(({ label, color }, index) =>
+        previous[index].textContent !== label || previous[index].dataset.color !== color)) {
+        hudSummary.replaceChildren(...entries.map(({ label, color }) => {
+            const item = document.createElement("span");
+            item.textContent = label;
+            item.dataset.color = color;
+            item.style.color = gameTextColor(color);
+            return item;
+        }), hudOverflow);
+        hudStatusText.textContent = entries.map(({ label }) => label).join(", ");
+        fitHudConditions();
+    }
 }
 
 function renderWorld(state, previousSpeed) {
