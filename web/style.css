@@ -1293,7 +1293,7 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 .character-attributes th { color: var(--muted); font-weight: 400; }
 .character-attributes th:first-child { text-align: left; }
 .character-attributes td:nth-child(6) { color: var(--accent); }
-.character-attributes td:nth-child(7) { color: var(--alert); }
+.character-attributes td:nth-child(7) { color: color-mix(in srgb, var(--game-yellow) 70%, var(--text)); }
 main:has(#character-screen:not([hidden], .birth-review)) #terminal-keys {
     display: flex;
 }

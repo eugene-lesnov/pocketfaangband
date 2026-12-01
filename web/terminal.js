@@ -891,12 +891,13 @@ function refreshWorld(state) {
 function characterRows(rows) {
     const list = document.createElement("dl");
     list.className = "character-rows";
-    for (const { label, value, temporary, sources } of rows) {
+    for (const { label, value, reduced, temporary, sources } of rows) {
         const row = document.createElement("div");
         const term = document.createElement("dt");
         const description = document.createElement("dd");
         term.textContent = label;
         description.textContent = value;
+        if (reduced) description.style.color = gameTextColor("#ffff00");
         if (temporary) {
             const effect = document.createElement("small");
             effect.textContent = `${temporary} (temporary)`;
@@ -1031,15 +1032,11 @@ function appendCharacterGroup(container, title, rows) {
     container.append(heading, characterRows(rows));
 }
 
-function renderCharacterAttributes(rows) {
-    if (rows.some(({ breakdown }) => !breakdown)) {
-        characterAttributes.replaceChildren(characterRows(rows));
-        return;
-    }
+function characterAttributeBreakdown(rows) {
     const table = document.createElement("table");
     table.className = "character-attributes";
     const header = table.createTHead().insertRow();
-    const showCurrent = rows.some(({ breakdown }) => breakdown.reduced);
+    const showCurrent = rows.some(({ reduced }) => reduced);
     const columns = [
         ["", "Stat"], ["Self", "Base stat"], ["RB", "Race bonus"],
         ["CB", "Class bonus"], ["EB", "Equipment bonus"], ["Best", "Best"],
@@ -1055,7 +1052,7 @@ function renderCharacterAttributes(rows) {
     }
     const body = table.createTBody();
     const bonus = (value) => value < 0 ? String(value) : `+${value}`;
-    for (const { label, value: current, breakdown } of rows) {
+    for (const { label, value: current, reduced, breakdown } of rows) {
         const row = body.insertRow();
         const name = document.createElement("th");
         name.scope = "row";
@@ -1065,9 +1062,9 @@ function renderCharacterAttributes(rows) {
         for (const value of [base, bonus(raceBonus), bonus(classBonus), bonus(equipmentBonus), best]) {
             row.insertCell().textContent = value;
         }
-        if (showCurrent) row.insertCell().textContent = breakdown.reduced ? current : "";
+        if (showCurrent) row.insertCell().textContent = reduced ? current : "";
     }
-    characterAttributes.replaceChildren(table);
+    return table;
 }
 
 function renderCharacter() {
@@ -1084,7 +1081,7 @@ function renderCharacter() {
         { label: "HP", value: `${sheet.hp}/${sheet.maxHp}` },
         ...(reviewing || sheet.magic ? [{ label: "SP", value: `${sheet.sp}/${sheet.maxSp}` }] : []),
     ];
-    renderCharacterAttributes(rowsFor(0));
+    characterAttributes.replaceChildren(characterAttributeBreakdown(rowsFor(0)));
 
     const progress = new Map(rowsFor(2).map(({ label, value }) => [label, value]));
     const combat = rowsFor(3);

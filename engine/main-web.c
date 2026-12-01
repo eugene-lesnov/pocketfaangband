@@ -847,8 +847,9 @@ EM_JS(void, web_character_row, (int section, const char *label, const char *valu
 EM_JS(void, web_character_stat_breakdown, (const char *base, int race_bonus, int class_bonus,
         int equipment_bonus, const char *best, bool reduced), {
     const row = Module['characterSheet'].rows.at(-1);
+    row.reduced = !!reduced;
     row.breakdown = { base: UTF8ToString(base).trim(), raceBonus: race_bonus, classBonus: class_bonus,
-        equipmentBonus: equipment_bonus, best: UTF8ToString(best).trim(), reduced: !!reduced };
+        equipmentBonus: equipment_bonus, best: UTF8ToString(best).trim() };
 });
 
 EM_JS(void, web_character_defense, (const char *group, const wchar_t *label, int length,
@@ -1493,6 +1494,10 @@ static void publish_conditions(void)
     if (square_isdtrap(cave, player->grid)) {
         bool edge = square_dtrap_edge(cave, player->grid);
         publish_condition("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN, HUD_NORMAL, NULL);
+    }
+    for (int stat = 0; stat < STAT_MAX; ++stat) {
+        if (player->stat_cur[stat] < player->stat_max[stat])
+            publish_condition(format("%.3s ↓", stat_names[stat]), COLOUR_YELLOW, HUD_URGENT, NULL);
     }
 }
 
