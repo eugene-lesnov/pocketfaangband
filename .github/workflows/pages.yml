@@ -15,7 +15,7 @@ on:
         type: string
 
 concurrency:
-  group: github-pages
+  group: ${{ github.ref_type == 'tag' && 'github-release' || 'github-pages' }}
   queue: max
 
 permissions: {}
@@ -125,15 +125,31 @@ jobs:
             printf 'Release %s is already published with these files.\n' "$RELEASE_TAG"
           fi
 
+  dispatch-pages:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Queue stable deployment from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" --raw-field "tag=$RELEASE_TAG"
+
   publish:
-    needs: [build, release]
+    needs: build
     if: >-
-      ${{ !cancelled() && (needs.release.result == 'success' ||
+      ${{ !cancelled() && (
         (github.event_name == 'push' && github.ref_type == 'branch' && needs.build.result == 'success') ||
         (github.event_name == 'workflow_dispatch' &&
          github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -160,6 +176,7 @@ jobs:
           state="$RUNNER_TEMP/pocketfaangband-pages-state.json"
           nightly="$RUNNER_TEMP/pocketfaangband-nightly"
           deployment="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          release_tag_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$'
           nightly_version=""
           fetch_site() {
             local path="$1" output="$2"
@@ -175,6 +192,16 @@ jobs:
               printf 'Nightly build %s was superseded by %s.\n' "$GITHUB_SHA" "$head"
               exit 0
             fi
+
+            remote_tags=$(git ls-remote --tags origin)
+            while IFS=$'\t' read -r tag_commit tag_ref; do
+              tag=${tag_ref#refs/tags/}
+              tag=${tag%"^{}"}
+              if [[ $tag_commit == "$GITHUB_SHA" && $tag =~ $release_tag_pattern ]]; then
+                printf 'Skipping nightly for release commit %s (tag %s).\n' "$GITHUB_SHA" "$tag"
+                exit 0
+              fi
+            done <<< "$remote_tags"
           fi
 
           status=$(fetch_site pages-state.json "$state" --write-out '%{http_code}')
@@ -210,7 +237,7 @@ jobs:
 
           download_release() {
             local tag="$1" folder
-            if [[ ! $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
+            if [[ ! $tag =~ $release_tag_pattern ]]; then
               printf 'Invalid release tag: %s\n' "$tag" >&2
               exit 1
             fi
@@ -222,8 +249,24 @@ jobs:
             downloads+=("$folder")
           }
 
-          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-            '.[] | select(.draft == false and any(.assets[]; .name == "pocketfaangband-web.zip")) | .tag_name')
+          published_tags() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+              '.[] | select(.draft == false and any(.assets[]; .name == "pocketfaangband-web.zip")) | .tag_name'
+          }
+
+          tags=$(published_tags)
+          if [[ $NIGHTLY_PUSH == true ]] && ! grep -Fxq -- "$RELEASE_TAG" <<< "$tags" &&
+             tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha 2>/dev/null) &&
+             [[ $tag_commit == "$GITHUB_SHA" ]]; then
+            printf 'Waiting for GitHub Release %s to be published.\n' "$RELEASE_TAG"
+            for attempt in {1..30}; do
+              sleep 10
+              tags=$(published_tags)
+              if grep -Fxq -- "$RELEASE_TAG" <<< "$tags"; then
+                break
+              fi
+            done
+          fi
           if ! grep -Fxq -- "$RELEASE_TAG" <<< "$tags"; then
             printf 'Release must be published with a web bundle: %s\n' "$RELEASE_TAG" >&2
             exit 1
