@@ -784,6 +784,12 @@ function renderWorld(state, previousSpeed) {
     updateJournal();
 }
 
+function refreshWorld(state) {
+    const previousSpeed = world?.speed;
+    world = { ...state, quickActions: world?.quickActions };
+    renderWorld(world, previousSpeed);
+}
+
 function characterRows(rows) {
     const list = document.createElement("dl");
     list.className = "character-rows";
@@ -2052,6 +2058,7 @@ function handleWorkerMessage({ data }) {
         case "command-state":
             if (pendingInput === data.request) {
                 commandState = data.text;
+                if (data.world) refreshWorld(data.world);
                 updatePrompt();
             }
             break;
