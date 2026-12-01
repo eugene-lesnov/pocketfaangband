@@ -1309,14 +1309,16 @@ static void publish_quick_actions(void)
 
 enum { LOW_LIGHT_FUEL = 50 };
 
-EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, int sp, int max_sp, int ac, bool low_hp,
-        bool magic, const char *speed, const char *light, const char *food_grade, int food, int x, int y,
+EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, const char *hp_color,
+        int sp, int max_sp, const char *sp_color, int ac, bool low_hp,
+        bool magic, const char *speed, const char *speed_color, int x, int y,
         const char *last_message, int repeat_count, bool roguelike, bool commands), {
     Module['sendWorld']({ placeId: place_id, place: UTF8ToString(place), hp, maxHp: max_hp, sp, maxSp: max_sp, ac, lowHp: !!low_hp,
-        magic: !!magic, speed: UTF8ToString(speed), light: UTF8ToString(light),
-        food, foodGrade: UTF8ToString(food_grade), x, y, roguelike: !!roguelike,
+        hpColor: UTF8ToString(hp_color), spColor: UTF8ToString(sp_color),
+        magic: !!magic, speed: UTF8ToString(speed), speedColor: UTF8ToString(speed_color),
+        x, y, roguelike: !!roguelike,
         lastMessage: last_message ? { text: UTF8ToString(last_message), count: repeat_count } : null,
-        conditions: Module['worldConditions'], stats: Module['worldStats'],
+        conditions: Module['worldConditions'],
         mapStatus: Module['worldMapStatus'],
         monsterHealth: Module['worldMonsterHealth'],
         quickActions: commands ? Module['worldQuickActions'] : undefined,
@@ -1350,10 +1352,12 @@ EMSCRIPTEN_KEEPALIVE void web_message_recall(unsigned int request)
     finish_message_recall(request);
 }
 
-EM_JS(void, set_world_map_status, (int light, const char *terrain, const char *danger,
-        const char *treasure, const char *danger_color, const char *treasure_color), {
+EM_JS(void, set_world_map_status, (int light, const char *light_source, const char *terrain, const char *terrain_color,
+        const char *clock, bool daytime, const char *danger, const char *treasure,
+        const char *danger_color, const char *treasure_color), {
     Module['worldMapStatus'] = {
-        light, terrain: UTF8ToString(terrain), indicators: [],
+        light, lightSource: UTF8ToString(light_source), terrain: UTF8ToString(terrain), terrainColor: UTF8ToString(terrain_color),
+        clock: UTF8ToString(clock), daytime: !!daytime,
         feeling: danger ? {
             danger: UTF8ToString(danger), treasure: UTF8ToString(treasure),
             dangerColor: UTF8ToString(danger_color), treasureColor: UTF8ToString(treasure_color),
@@ -1361,9 +1365,11 @@ EM_JS(void, set_world_map_status, (int light, const char *terrain, const char *d
     };
 });
 
-EM_JS(void, add_map_indicator, (const char *label, const char *color, const char *description), {
-    Module['worldMapStatus'].indicators.push({
-        label: UTF8ToString(label), color: UTF8ToString(color), description: UTF8ToString(description),
+EM_JS(void, add_world_condition, (const char *label, const char *color, int priority,
+        const char *description), {
+    Module['worldConditions'].push({
+        label: UTF8ToString(label), color: UTF8ToString(color),
+        hudPriority: priority, description: description ? UTF8ToString(description) : "",
     });
 });
 
@@ -1375,18 +1381,22 @@ EM_JS(void, add_explore_discovery, (int cell), {
     Module['worldMapStatus'].discoveries.cells.add(cell);
 });
 
-static void publish_map_indicator(const char *label, int attr, const char *description)
+enum hud_priority { HUD_ROUTINE = -1, HUD_NORMAL, HUD_URGENT };
+
+static void publish_condition(const char *label, int attr, enum hud_priority priority, const char *description)
 {
     char color[8];
     web_text_color(color, sizeof(color), attr);
-    add_map_indicator(label, color, description);
+    add_world_condition(label, color, priority, description);
 }
 
 static void publish_map_status(void)
 {
     struct loc grid = player->grid;
     const struct trap *trap = square_trap(cave, grid);
-    char terrain[80];
+    const struct feature *feat = square_feat(cave, grid);
+    bool show_trap = trap && !square_isinvis(cave, grid);
+    char light_source[160], terrain[80], terrain_color[8], clock[32] = "";
     struct level_feeling_display feeling;
     bool show_feeling = get_level_feeling(&feeling);
 
@@ -1395,78 +1405,92 @@ static void publish_map_status(void)
         web_text_color(danger_color, sizeof(danger_color), feeling.danger_attr);
         web_text_color(treasure_color, sizeof(treasure_color), feeling.treasure_attr);
     }
-    my_strcpy(terrain, (trap && !square_isinvis(cave, grid)) ?
-        trap->kind->name : square_feat(cave, grid)->name, sizeof(terrain));
+    my_strcpy(terrain, show_trap ? trap->kind->name : feat->name, sizeof(terrain));
     my_strcap(terrain);
-    set_world_map_status(square_light(cave, grid), terrain,
+    web_text_color(terrain_color, sizeof(terrain_color), show_trap ? trap->kind->d_attr : feat->d_attr);
+    object_desc(light_source, sizeof(light_source), equipped_item_by_slot_name(player, "light"),
+        ODESC_BASE | ODESC_COMBAT, player);
+    bool outdoors = outside();
+    if (outdoors) format_game_time(clock, sizeof(clock));
+    set_world_map_status(square_light(cave, grid), light_source, terrain, terrain_color, clock, outdoors && is_daytime(),
         show_feeling ? feeling.danger : NULL, show_feeling ? feeling.treasure : NULL,
         danger_color, treasure_color);
+}
 
-    if (outside()) {
-        char clock[32];
-        format_game_time(clock, sizeof(clock));
-        publish_map_indicator(clock, COLOUR_WHITE, is_daytime() ? "Daytime" : "Night");
+static enum hud_priority effect_hud_priority(int effect)
+{
+    static const int ailments[] = {
+        TMD_SLOW, TMD_BLIND, TMD_PARALYZED, TMD_CONFUSED, TMD_AFRAID, TMD_IMAGE,
+        TMD_POISONED, TMD_CUT, TMD_STUN, TMD_AMNESIA, TMD_TERROR, TMD_SCRAMBLE, TMD_BLACKBREATH
+    };
+    if (effect == TMD_FOOD) {
+        int food = player->timed[effect];
+        if (food <= PY_FOOD_HUNGRY) return HUD_URGENT;
+        if (food <= PY_FOOD_FULL) return HUD_ROUTINE;
+        int excess = food - PY_FOOD_FULL;
+        if (!player->timed[TMD_ATT_VAMP] && 10 * excess >= PY_FOOD_MAX - PY_FOOD_FULL)
+            return HUD_URGENT;
     }
+    for (size_t i = 0; i < N_ELEMENTS(ailments); ++i) {
+        if (effect == ailments[i]) return HUD_URGENT;
+    }
+    return HUD_NORMAL;
+}
+
+static void publish_conditions(void)
+{
+    char title[80];
+    if (fmt_title(title, sizeof(title), true)) publish_condition(title, COLOUR_L_BLUE, HUD_NORMAL, NULL);
     if (player_has(player, PF_TRAP)) {
-        publish_map_indicator(format("Traps %d/%d", player->num_traps, monster_trap_limit()),
-            COLOUR_WHITE, "Monster traps set on this level");
+        publish_condition(format("Traps %d/%d", player->num_traps, monster_trap_limit()),
+            COLOUR_WHITE, HUD_NORMAL, "Monster traps set on this level");
     }
     if (player->state.shield_on_back && equipped_item_by_slot_name(player, "arm"))
-        publish_map_indicator("Shield on back", COLOUR_YELLOW, "Reduced armor class and no shield bash");
-    if (player->timed[TMD_COMMAND]) {
-        const struct monster *mon = get_commanded_monster();
-        char label[128] = "Command monster";
-        if (mon && monster_is_obvious(mon) && !player->timed[TMD_IMAGE]) {
-            char name[96];
-            monster_desc(name, sizeof(name), mon, MDESC_TARG);
-            strnfmt(label, sizeof(label), "Commanding %s", name);
-        }
-        publish_map_indicator(label, COLOUR_L_BLUE, "Directions move the commanded monster");
-    }
+        publish_condition("Shield on back", COLOUR_YELLOW, HUD_NORMAL, "Reduced armor class and no shield bash");
+    const struct object *armour = dragon_breath_armour();
+    if (armour && armour->timeout)
+        publish_condition("Breath recharging", COLOUR_YELLOW, HUD_NORMAL, "Dragon scale mail is recharging");
     int moves = player->state.num_moves;
-    if (player_is_shapechanged(player)) {
-        char form[80];
-        strnfmt(form, sizeof(form), "%s form", player->shape->name);
-        my_strcap(form);
-        publish_map_indicator(form, COLOUR_L_GREEN, "Current shape");
-        const struct object *armour = dragon_breath_armour();
-        if (armour && armour->timeout)
-            publish_map_indicator("Breath recharging", COLOUR_YELLOW, "Dragon scale mail is recharging");
-    }
     if (moves)
-        publish_map_indicator(format("Moves %+d", moves), COLOUR_L_TEAL, "Movement speed");
-    if (player->unignoring)
-        publish_map_indicator("Unignoring", COLOUR_WHITE, "Ignoring is temporarily disabled");
-    if (player->upkeep->new_specialties)
-        publish_map_indicator(format("Spec. (%d)", player->upkeep->new_specialties),
-            COLOUR_L_GREEN, "Specialty available");
+        publish_condition(format("Moves %+d", moves), COLOUR_L_TEAL, HUD_NORMAL, NULL);
+    if (player->unignoring) publish_condition("Unignoring", COLOUR_WHITE, HUD_NORMAL, NULL);
+    if (player->word_recall) publish_condition("Recall", COLOUR_WHITE, HUD_NORMAL, NULL);
+    if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, NULL);
     if (player->upkeep->new_spells) {
-        bool can_study = player_book_has_unlearned_spells(player);
-        publish_map_indicator(format("Study (%d)", player->upkeep->new_spells),
-            can_study ? COLOUR_WHITE : COLOUR_L_DARK,
-            can_study ? "New spells available" : "No carried book with spells to study");
+        bool has_book = player_book_has_unlearned_spells(player);
+        publish_condition(format("Study (%d)", player->upkeep->new_spells),
+            has_book ? COLOUR_WHITE : COLOUR_L_DARK, HUD_NORMAL, NULL);
     }
-    if (square_isdtrap(cave, grid)) {
-        bool edge = square_dtrap_edge(cave, grid);
-        publish_map_indicator("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN,
-            edge ? "Edge of trap-detected area" : "Trap-detected area");
+    if (player->upkeep->new_specialties)
+        publish_condition(format("Spec. (%d)", player->upkeep->new_specialties),
+            COLOUR_VIOLET, HUD_NORMAL, "Specialty available");
+    for (int effect = 0; effect < TMD_MAX; ++effect) {
+        uint8_t attr;
+        const char *label = timed_effect_status(effect, &attr);
+        if (!label) continue;
+        char command[128];
+        const char *description = NULL;
+        if (effect == TMD_COMMAND) {
+            const struct monster *mon = get_commanded_monster();
+            description = "Directions move the commanded monster";
+            if (mon && monster_is_obvious(mon) && !player->timed[TMD_IMAGE]) {
+                char name[96];
+                monster_desc(name, sizeof(name), mon, MDESC_TARG);
+                strnfmt(command, sizeof(command), "Commanding %s", name);
+                description = command;
+            }
+        }
+        publish_condition(label, attr, effect_hud_priority(effect), description);
+    }
+    if (square_isdtrap(cave, player->grid)) {
+        bool edge = square_dtrap_edge(cave, player->grid);
+        publish_condition("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN, HUD_NORMAL, NULL);
     }
 }
 
 EM_JS(void, start_world_status, (void), {
     Module['worldConditions'] = [];
-    Module['worldStats'] = [];
     Module['worldMonsterHealth'] = null;
-});
-
-EM_JS(void, add_world_condition, (const char *label, int priority), {
-    Module['worldConditions'].push({ label: UTF8ToString(label), priority });
-});
-
-EM_JS(void, add_world_stat, (const char *label, const char *value, bool reduced, bool lowered), {
-    Module['worldStats'].push({
-        label: UTF8ToString(label), value: UTF8ToString(value).trim(), reduced: !!reduced, lowered: !!lowered,
-    });
 });
 
 EM_JS(void, set_world_monster_health, (const char *name, int segments, const char *color), {
@@ -1492,39 +1516,17 @@ static void publish_monster_health(void)
     set_world_monster_health(mon->race->name, segments, color);
 }
 
-static void publish_stats(bool commands)
-{
-    static bool have_stats;
-    static int previous_cur[STAT_MAX], previous_max[STAT_MAX];
-
-    for (int stat = 0; stat < STAT_MAX; ++stat) {
-        char label[4], value[8];
-        int cur = player->stat_cur[stat], max = player->stat_max[stat];
-        int use = player->state.stat_use[stat];
-        bool lower_max = commands && have_stats && max < previous_max[stat];
-        bool lower_cur = commands && have_stats && cur < previous_cur[stat];
-        strnfmt(label, sizeof(label), "%.3s", stat_names[stat]);
-        cnv_stat(use, value, sizeof(value));
-        add_world_stat(label, value, cur < max, lower_cur || lower_max);
-        if (commands) {
-            previous_cur[stat] = cur;
-            previous_max[stat] = max;
-        }
-    }
-    if (commands) have_stats = true;
-}
-
 static void publish_world(bool commands)
 {
     const term *map = angband_term[WEB_MAP_TERM];
-    char speed[32], light_name[160];
-    struct object *light = equipped_item_by_slot_name(player, "light");
-    int speed_offset = player->state.speed - 110;
-    bool magic = player->class->magic.total_spells > 0;
-    const char *food_grade = "";
+    char speed[32], speed_color[8], hp_color[8], sp_color[8];
+    uint8_t speed_attr;
+    int hp_attr = player_hp_attr(player);
+    bool magic = player->class->magic.total_spells && player->lev >= player->class->magic.spell_first;
 
     start_world_status();
     publish_map_status();
+    publish_conditions();
     if (player->upkeep->explore_find_count) {
         start_explore_discoveries((player->grid.x - map->offset_x) * tile_width,
             (player->grid.y - map->offset_y) * tile_height);
@@ -1536,61 +1538,16 @@ static void publish_world(bool commands)
             add_explore_discovery(y * map->wid + x);
         }
     }
-    publish_stats(commands);
     publish_monster_health();
-    if (player->word_recall) add_world_condition("Recall", 55);
-    if (player->deep_descent) add_world_condition("Descent", 55);
-    for (int effect = 0; effect < TMD_MAX; ++effect) {
-        if (!player->timed[effect]) continue;
-        struct timed_grade *grade = timed_effects[effect].grade;
-        while (grade && player->timed[effect] > grade->max) grade = grade->next;
-        if (!grade || !grade->name) continue;
-
-        int priority = 0;
-        switch (effect) {
-            case TMD_PARALYZED: priority = 100; break;
-            case TMD_BLACKBREATH: priority = 97; break;
-            case TMD_CONFUSED: priority = 95; break;
-            case TMD_BLIND: priority = 90; break;
-            case TMD_POISONED: priority = 85; break;
-            case TMD_CUT:
-                priority = !grade->next ? 105 : grade->color == COLOUR_RED ? 98 : 80;
-                break;
-            case TMD_STUN:
-                priority = !grade->next ? 105 : 75;
-                break;
-            case TMD_SLOW: priority = 65; break;
-            case TMD_TERROR:
-            case TMD_IMAGE:
-            case TMD_AFRAID:
-            case TMD_AMNESIA:
-                priority = 70; break;
-            case TMD_FOOD:
-                food_grade = grade->name;
-                if (streq(grade->name, "Fed")) continue;
-                priority = player->timed[effect] <= PY_FOOD_FAINT ? 96 : 50;
-                break;
-        }
-        add_world_condition(effect == TMD_BLACKBREATH ? "Black Breath" : grade->name, priority);
-    }
-    object_desc(light_name, sizeof(light_name), light, ODESC_BASE | ODESC_COMBAT, player);
-
-    my_strcpy(speed, "Normal", sizeof(speed));
-    if (speed_offset) {
-        const char *label = speed_offset > 0 ? "Fast" : "Slow";
-        if (OPT(player, effective_speed)) {
-            int multiplier = 10 * extract_energy[player->state.speed] / extract_energy[110];
-            strnfmt(speed, sizeof(speed), "%s (%d.%dx)", label, multiplier / 10, multiplier % 10);
-        } else {
-            strnfmt(speed, sizeof(speed), "%s (%+d)", label, speed_offset);
-        }
-    }
+    prt_speed_aux(speed, sizeof(speed), &speed_attr);
+    web_text_color(speed_color, sizeof(speed_color), speed_attr);
+    web_text_color(hp_color, sizeof(hp_color), hp_attr);
+    web_text_color(sp_color, sizeof(sp_color), player_sp_attr(player));
 
     if (commands) publish_quick_actions();
-    send_world(player->place, level_name(&world->levels[player->place]), player->chp, player->mhp, player->csp, player->msp,
-        player->known_state.ac + player->known_state.to_a, player_hp_attr(player) == COLOUR_RED,
-        magic, speed, light_name,
-        food_grade, player->timed[TMD_FOOD] / 100,
+    send_world(player->place, level_name(&world->levels[player->place]), player->chp, player->mhp, hp_color,
+        player->csp, player->msp, sp_color, player->known_state.ac + player->known_state.to_a,
+        hp_attr == COLOUR_RED, magic, speed, speed_color,
         player->grid.x - map->offset_x, player->grid.y - map->offset_y,
         messages_num() ? message_str(0) : NULL, message_count(0),
         OPT(player, rogue_like_commands), commands);
@@ -2169,8 +2126,12 @@ void web_run_direction(int direction)
     cmd_set_arg_direction(cmdq_peek(), "direction", direction);
 }
 
-EM_JS(bool, take_interrupt, (bool exploring, bool resting), {
-    return Module['takeInterrupt'](exploring, resting);
+EM_JS(bool, take_interrupt, (bool exploring), {
+    return Module['takeInterrupt'](exploring);
+});
+
+EM_JS(void, publish_command_state, (const char *text), {
+    Module['setCommandState'](UTF8ToString(text).trim());
 });
 
 void web_poll_interrupt(void)
@@ -2183,6 +2144,7 @@ void web_poll_interrupt(void)
     double now = emscripten_get_now();
     /* Directional runs have no precomputed path. */
     bool paced_run = running && (!player->upkeep->steps || pace_map_route);
+    int delay = 0;
     if (exploring ? !resting : paced_run) {
         if (web_has_overhead_map()) {
             term *map = angband_term[WEB_MAP_TERM];
@@ -2194,13 +2156,16 @@ void web_poll_interrupt(void)
         }
         bool short_delay = exploring && (!running || player->upkeep->explore_discovery ||
                 player->upkeep->explore_short_delay);
-        last_interrupt_poll = now;
-        emscripten_sleep(short_delay ? EXPLORE_SHORT_DELAY_MS : TRAVEL_STEP_DELAY_MS);
+        delay = short_delay ? EXPLORE_SHORT_DELAY_MS : TRAVEL_STEP_DELAY_MS;
     } else if (now - last_interrupt_poll >= 16) {
-        last_interrupt_poll = now;
-        emscripten_sleep(1);
+        delay = 1;
     }
-    if (take_interrupt(player->upkeep->exploring, resting)) {
+    if (delay) {
+        last_interrupt_poll = now;
+        publish_command_state(command_state_text());
+        emscripten_sleep(delay);
+    }
+    if (take_interrupt(player->upkeep->exploring)) {
         if (player->upkeep->exploring) {
             if (player->upkeep->explore_discovery) clear_explore_marks(player);
             player->upkeep->explore_discovery = false;

@@ -115,18 +115,6 @@ __/######/==\######\__
                     <canvas id="target-tiles" class="tile-grid" aria-hidden="true" hidden></canvas>
                 </div>
             </div>
-            <div id="map-status" hidden>
-                <p>
-                    <span id="current-place"></span>
-                    <span id="level-feeling" role="img" hidden><span class="map-status-label">LF:</span><span id="feeling-danger"></span>-<span id="feeling-treasure"></span></span>
-                    <span id="speed" hidden></span>
-                </p>
-                <p>
-                    <span id="grid-light"><span class="map-status-label">Light</span> <span id="grid-light-value"></span></span>
-                    <span id="grid-terrain"></span>
-                </p>
-                <p id="map-indicators" hidden></p>
-            </div>
             <div id="monster-health" role="img" hidden>
                 <span id="monster-name"></span>
                 <span id="monster-health-bar" aria-hidden="true"></span>
@@ -221,12 +209,14 @@ __/######/==\######\__
                     </form>
                     <p id="character-class"></p>
                 </div>
+                <p id="hud-terrain" class="playing-only">
+                    <span id="grid-terrain"></span>
+                    <span id="hud-light">Light <span id="grid-light-value"></span></span>
+                </p>
+                <p id="character-light-source" class="playing-only"></p>
+                <ul id="character-conditions" class="status-list playing-only" aria-label="Status"></ul>
                 <div id="character-summary"></div>
                 <section id="character-attributes" aria-label="Stats"></section>
-                <section id="character-conditions-section" aria-labelledby="character-conditions-title">
-                    <h3 id="character-conditions-title">Conditions</h3>
-                    <div id="character-conditions"></div>
-                </section>
                 <details class="character-detail">
                     <summary>Combat &amp; skills</summary>
                     <div id="character-combat"></div>
@@ -307,25 +297,31 @@ __/######/==\######\__
         </section>
 
         <section id="hud" aria-label="Character status" hidden>
-            <button id="vitals" type="button" aria-label="Open Character" aria-controls="character-screen">
-                <span class="vital-values">
-                    <span id="hp" class="vital-resource">
-                        <span class="vital-value"><span>HP</span><span id="hp-value"></span></span>
-                        <span class="vital-meter" aria-hidden="true"></span>
+            <button id="vitals" type="button" aria-label="Open Character" aria-controls="character-screen"
+                aria-describedby="hud-level hud-status-text" title="Open Character">
+                <span class="hud-header">
+                    <span class="vital-values">
+                        <span id="hp">
+                            <span class="vital-value"><span>HP</span><span id="hp-value"><span></span>/<span></span></span></span>
+                            <span class="vital-meter" aria-hidden="true"></span>
+                        </span>
+                        <span id="sp" hidden>
+                            <span class="vital-value"><span>SP</span><span id="sp-value"><span></span>/<span></span></span></span>
+                            <span class="vital-meter" aria-hidden="true"></span>
+                        </span>
                     </span>
-                    <span id="sp" class="vital-resource" hidden>
-                        <span class="vital-value"><span>SP</span><span id="sp-value"></span></span>
-                        <span class="vital-meter" aria-hidden="true"></span>
+                    <span id="hud-level">
+                        <span id="current-place"></span>
+                        <span id="hud-cell"></span>
+                        <span id="level-feeling" role="img" hidden>LF:<span id="feeling-danger"></span>-<span id="feeling-treasure"></span></span>
+                        <span id="speed" hidden></span>
+                        <span id="hud-clock" hidden></span>
+                        <span id="hud-cell-light"></span>
                     </span>
-                    <span class="vital-value"><span>AC</span><span id="ac-value"></span></span>
+                    <span id="ac" class="vital-value"><span>Cur AC</span><span id="ac-value"></span></span>
                 </span>
-                <span id="hud-stats"></span>
-                <span id="condition-summary">
-                    <span id="nourishment"></span>
-                    <span id="active-conditions"></span>
-                    <span id="hidden-condition-count" hidden></span>
-                    <span id="character-indicator" aria-hidden="true">›</span>
-                </span>
+                <span id="hud-summary" aria-hidden="true"><span id="hud-warning" hidden>!</span></span>
+                <span id="hud-status-text" hidden></span>
             </button>
         </section>
 
