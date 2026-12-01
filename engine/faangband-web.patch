@@ -3435,7 +3435,7 @@ index f83c47f..3a7c6fb 100644
  	struct object **quiver;	/* Quiver objects */
  	struct object **inven;	/* Inventory objects */
 diff --git a/src/project-player.c b/src/project-player.c
-index dc243b9..d4abeb5 100644
+index dc243b9..c63ed71 100644
 --- a/src/project-player.c
 +++ b/src/project-player.c
 @@ -30,6 +30,9 @@
@@ -3448,7 +3448,15 @@ index dc243b9..d4abeb5 100644
  #include "source.h"
  #include "trap.h"
  
-@@ -1095,7 +1098,7 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
+@@ -1086,6 +1089,7 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
+ 		int armor = player->state.ac + player->state.to_a;
+ 		struct object *shld = slot_object(player, slot_by_name(player, "arm"));
+ 		int shield_ac = shld ? shld->ac : 0;
++		const char *deflection = NULL;
+ 		if (player->state.shield_on_back) {
+ 			shield_ac = 0;
+ 		} else if (player_has(player, PF_SHIELD_MAST)) {
+@@ -1095,19 +1099,30 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
  		if (randint1(80) <= player->state.evasion_chance) {
  			/* Evasion */
  			msg("You evade the missile!");
@@ -3457,7 +3465,21 @@ index dc243b9..d4abeb5 100644
  			return true;
  		} else if (MIN(armor, 150) > randint1((10 + mon->race->level) * 20)) {
  			/* Armor deflection */
-@@ -1108,6 +1111,10 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
+-			msg("The missile glances off your armour.");
++			deflection = "The missile glances off your armour.";
+ 		} else if (shield_ac > randint0(20 * 6)) {
+ 			/* Shield deflection (20 is max shield AC) */
+-			msg("The missile ricochets off your shield.");
++			deflection = "The missile ricochets off your shield.";
++		}
++		if (deflection) {
++#ifdef __EMSCRIPTEN__
++			if (player->upkeep->exploring && web_capture_explore_stop(true))
++				web_mark_next_explore_stop_message();
++#endif
++			msg("%s", deflection);
+ 		}
+ 	}
  
  	/* Let player know what is going on */
  	if (!seen) {
@@ -3468,7 +3490,7 @@ index dc243b9..d4abeb5 100644
  		msg("You are hit by %s!", projections[typ].blind_desc);
  	}
  
-@@ -1128,6 +1135,10 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
+@@ -1128,6 +1143,10 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
  		 */
  		reduced = player_apply_damage_reduction(player, context.dam);
  		if (reduced > 0 && OPT(player, show_damage)) {
@@ -3479,7 +3501,7 @@ index dc243b9..d4abeb5 100644
  			msg("You take %d damage.", reduced);
  		}
  		take_hit(player, reduced, killer);
-@@ -1139,6 +1150,10 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
+@@ -1139,6 +1158,10 @@ bool project_p(struct source origin, struct loc centre, int r, struct loc grid,
  
  		xtra = player_apply_damage_reduction(player, xtra);
  		if (xtra > 0 && OPT(player, show_damage)) {
