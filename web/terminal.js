@@ -35,6 +35,7 @@ const hudAll = document.querySelector("#hud-all");
 const hudCell = document.querySelector("#hud-cell");
 const hudCellLight = document.querySelector("#hud-cell-light");
 const hudClock = document.querySelector("#hud-clock");
+const hudFed = document.querySelector("#hud-fed");
 const effectsDialog = document.querySelector("#effects-dialog");
 const effectsTitle = document.querySelector("#effects-title");
 const effectLists = document.querySelector("#effect-lists");
@@ -741,7 +742,7 @@ function positionEffectsDialog() {
 function updateEffectsDisclosure() {
     hudAll.setAttribute("aria-expanded", String(effectsDialog.open && !warningsOnly));
     hudWarnings.setAttribute("aria-expanded", String(effectsDialog.open && warningsOnly));
-    updateHudAllVisibility();
+    updateHudSummaryLayout();
 }
 
 function showEffects(onlyWarnings) {
@@ -770,7 +771,18 @@ effectsDialog.addEventListener("click", event => {
 window.addEventListener("resize", positionEffectsDialog);
 new ResizeObserver(positionEffectsDialog).observe(hud);
 
-function updateHudAllVisibility() {
+function updateHudSummaryLayout() {
+    const fedOnly = hudConditions.length === 1 && hudConditions[0].fed && !effectsDialog.open;
+    hudSummary.classList.toggle("fed-only", !!fedOnly);
+    hudFed.hidden = !fedOnly;
+    if (fedOnly) {
+        hudFed.hidden = hudFed.offsetTop !== currentPlace.offsetTop;
+        hudSummary.hidden = !hudFed.hidden;
+        hudAll.hidden = true;
+        return;
+    }
+
+    hudSummary.hidden = false;
     if (hudConditions.length !== 1 || (effectsDialog.open && !warningsOnly)) {
         hudAll.hidden = !hudConditions.length;
         return;
@@ -785,13 +797,16 @@ function updateHudAllVisibility() {
     hudAll.hidden = fits;
 }
 
-new ResizeObserver(updateHudAllVisibility).observe(hudSummary);
+const hudLayoutObserver = new ResizeObserver(updateHudSummaryLayout);
+for (const element of [hudSummary, hudCell.parentElement, currentPlace, levelFeeling, speed, hudClock, hudCellLight]) {
+    hudLayoutObserver.observe(element);
+}
 
 function renderHudEffects(conditions) {
     const entries = [...conditions].sort((a, b) => b.hudPriority - a.hudPriority);
-    if (entries.length === hudConditions.length && entries.every(({ label, color, group, description }, i) =>
+    if (entries.length === hudConditions.length && entries.every(({ label, color, group, fed, description }, i) =>
         label === hudConditions[i].label && color === hudConditions[i].color &&
-        group === hudConditions[i].group &&
+        group === hudConditions[i].group && fed === hudConditions[i].fed &&
         description === hudConditions[i].description)) return;
     hudConditions = entries;
     const warnings = entries.filter(effect => effect.group === "warnings");
@@ -812,7 +827,11 @@ function renderHudEffects(conditions) {
     }
     hudAll.textContent = `All ${entries.length}`;
     hudAll.setAttribute("aria-label", `All effects (${entries.length})`);
-    updateHudAllVisibility();
+    if (entries.length === 1 && entries[0].fed) {
+        hudFed.textContent = entries[0].label;
+        hudFed.style.color = gameTextColor(entries[0].color);
+    }
+    updateHudSummaryLayout();
     if (effectsDialog.open) renderEffectLists();
 }
 
@@ -838,9 +857,9 @@ function renderHudSummary(state, previousSpeed) {
     speed.hidden = !state.speed;
     speed.style.color = gameTextColor(state.speedColor);
     if (previousSpeed !== undefined && previousSpeed !== state.speed) {
-        hudSummary.classList.add("speed-changed");
+        hud.classList.add("speed-changed");
         clearTimeout(speedHighlightTimer);
-        speedHighlightTimer = setTimeout(() => hudSummary.classList.remove("speed-changed"), 1200);
+        speedHighlightTimer = setTimeout(() => hud.classList.remove("speed-changed"), 1200);
     }
     renderHudEffects(state.conditions);
 }
