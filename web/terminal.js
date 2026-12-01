@@ -866,9 +866,7 @@ function renderHudSummary(state, previousSpeed) {
 }
 
 function renderWorld(state, previousSpeed) {
-    if (!hud.hidden && !hud.inert) {
-        renderHudSummary(state, previousSpeed);
-    }
+    if (!hud.hidden) renderHudSummary(state, previousSpeed);
     renderResource(hp, hpValue, state.hp, state.maxHp, state.hpColor);
     hp.classList.toggle("low", state.lowHp);
     renderResource(sp, spValue, state.sp, state.maxSp, state.spColor);
@@ -1596,10 +1594,10 @@ function showMessagePause(data) {
     } else {
         pausedMessage.textContent = terminalLine(0).replace(/\s*-more-\s*$/, "");
     }
-    if (data.world) renderMonsterHealth(data.world.monsterHealth);
     messagePause.hidden = false;
     pausedMessage.scrollTop = 0;
     for (const element of pausedControls) element.inert = true;
+    if (data.world) refreshWorld(data.world);
     continueMessage.disabled = false;
     continueMessage.focus({ preventScroll: true });
 }
