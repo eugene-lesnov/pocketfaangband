@@ -66,6 +66,7 @@ const characterDump = document.querySelector("#character-dump");
 const characterClass = document.querySelector("#character-class");
 const characterSummary = document.querySelector("#character-summary");
 const characterAttributes = document.querySelector("#character-attributes");
+const characterStatBreakdown = document.querySelector("#character-stat-breakdown");
 const characterLightSource = document.querySelector("#character-light-source");
 const birthStartOver = document.querySelector("#birth-start-over");
 const characterConditions = document.querySelector("#character-conditions");
@@ -1081,7 +1082,10 @@ function renderCharacter() {
         { label: "HP", value: `${sheet.hp}/${sheet.maxHp}` },
         ...(reviewing || sheet.magic ? [{ label: "SP", value: `${sheet.sp}/${sheet.maxSp}` }] : []),
     ];
-    characterAttributes.replaceChildren(characterAttributeBreakdown(rowsFor(0)));
+    const stats = rowsFor(0);
+    const breakdown = characterAttributeBreakdown(stats);
+    characterAttributes.replaceChildren(reviewing ? breakdown : characterRows(stats));
+    if (!reviewing) characterStatBreakdown.replaceChildren(breakdown);
 
     const progress = new Map(rowsFor(2).map(({ label, value }) => [label, value]));
     const combat = rowsFor(3);
