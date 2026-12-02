@@ -1803,7 +1803,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     viewTitle.textContent = getViewTitle({ character, outcome });
     zoom.hidden = activeView.viewport.hidden || levelOverview;
     for (const control of [openMenu, openMapLists, mapKeyboardToggle]) {
-        control.hidden = activeView.viewport.hidden || inspectingMap || mode === "locate" || (levelOverview && control !== openMenu);
+        control.hidden = zoom.hidden || inspectingMap || mode === "locate";
     }
     if (previous !== activeView) {
         if (activeView === views.target && !returningToTarget) {
