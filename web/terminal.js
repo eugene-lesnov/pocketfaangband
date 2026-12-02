@@ -1774,10 +1774,10 @@ function updateView(state = world, region = views.target.crop, returningToTarget
         (isTargeting() || isDirectionPrompt()) && region ? views.target : views.terminal;
 
     const showViewport = !fullScreen && !openPanel && !menu;
-    const overview = mode === "overview" && context.overview && context.overviewFrame;
-    unavailableScreen.hidden = mode === undefined || !showViewport || activeView !== views.terminal || overview;
+    const levelOverview = mode === "overview" && regionalMap.hidden && !!context.overview && !!context.overviewFrame;
+    unavailableScreen.hidden = mode === undefined || !showViewport || activeView !== views.terminal || levelOverview;
     for (const view of Object.values(views))
-        view.viewport.hidden = view !== activeView || !showViewport || (view === views.terminal && !overview);
+        view.viewport.hidden = view !== activeView || !showViewport || (view === views.terminal && !levelOverview);
 
     if (previous !== activeView && activeView === views.terminal) {
         activeView.viewport.scrollTo(0, 0);
@@ -1791,9 +1791,15 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     hud.hidden = !showWorld || !world;
     if (hud.hidden) monsterHealth.hidden = true;
     viewTitle.textContent = getViewTitle({ character, outcome });
+    mainView.classList.toggle("level-overview", levelOverview);
+    if (levelOverview) {
+        if (zoom.parentElement !== mainView) openMenu.before(zoom);
+    } else if (zoom.parentElement === mainView) {
+        mapKeyboardToggle.before(zoom);
+    }
     zoom.hidden = activeView.viewport.hidden;
     for (const control of [openMenu, openMapLists, mapKeyboardToggle]) {
-        control.hidden = zoom.hidden || inspectingMap || mode === "locate";
+        control.hidden = zoom.hidden || inspectingMap || mode === "locate" || (levelOverview && control !== openMenu);
     }
     if (previous !== activeView) {
         if (activeView === views.target && !returningToTarget) {
