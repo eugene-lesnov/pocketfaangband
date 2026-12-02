@@ -35,7 +35,7 @@ const hudAll = document.querySelector("#hud-all");
 const hudCell = document.querySelector("#hud-cell");
 const hudCellLight = document.querySelector("#hud-cell-light");
 const hudClock = document.querySelector("#hud-clock");
-const hudFed = document.querySelector("#hud-fed");
+const hudFood = document.querySelector("#hud-food");
 const effectsDialog = document.querySelector("#effects-dialog");
 const effectsTitle = document.querySelector("#effects-title");
 const effectLists = document.querySelector("#effect-lists");
@@ -773,12 +773,12 @@ window.addEventListener("resize", positionEffectsDialog);
 new ResizeObserver(positionEffectsDialog).observe(hud);
 
 function updateHudSummaryLayout() {
-    const fedOnly = hudConditions.length === 1 && hudConditions[0].fed && !effectsDialog.open;
-    hudSummary.classList.toggle("fed-only", !!fedOnly);
-    hudFed.hidden = !fedOnly;
-    if (fedOnly) {
-        hudFed.hidden = hudFed.offsetTop !== currentPlace.offsetTop;
-        hudSummary.hidden = !hudFed.hidden;
+    const foodOnly = hudConditions.length === 1 && hudConditions[0].compactFood && !effectsDialog.open;
+    hudSummary.classList.toggle("food-only", !!foodOnly && hudWarnings.hidden);
+    hudFood.hidden = !foodOnly;
+    if (foodOnly) {
+        hudFood.hidden = hudFood.offsetTop !== currentPlace.offsetTop;
+        hudSummary.hidden = !hudFood.hidden;
         hudAll.hidden = true;
         return;
     }
@@ -805,9 +805,9 @@ for (const element of [hudSummary, hudCell.parentElement, currentPlace, levelFee
 
 function renderHudEffects(conditions) {
     const entries = [...conditions].sort((a, b) => b.hudPriority - a.hudPriority);
-    if (entries.length === hudConditions.length && entries.every(({ label, color, group, fed, description }, i) =>
+    if (entries.length === hudConditions.length && entries.every(({ label, color, group, compactFood, description }, i) =>
         label === hudConditions[i].label && color === hudConditions[i].color &&
-        group === hudConditions[i].group && fed === hudConditions[i].fed &&
+        group === hudConditions[i].group && compactFood === hudConditions[i].compactFood &&
         description === hudConditions[i].description)) return;
     hudConditions = entries;
     const warnings = entries.filter(effect => effect.group === "warnings");
@@ -828,9 +828,10 @@ function renderHudEffects(conditions) {
     }
     hudAll.textContent = `All ${entries.length}`;
     hudAll.setAttribute("aria-label", `All effects (${entries.length})`);
-    if (entries.length === 1 && entries[0].fed) {
-        hudFed.textContent = entries[0].label;
-        hudFed.style.color = gameTextColor(entries[0].color);
+    if (entries.length === 1 && entries[0].compactFood) {
+        hudFood.textContent = entries[0].label;
+        hudFood.style.color = gameTextColor(entries[0].color);
+        hudFood.classList.toggle("warning", entries[0].group === "warnings");
     }
     updateHudSummaryLayout();
     if (effectsDialog.open) renderEffectLists();
