@@ -6,7 +6,7 @@ The game runs in your browser. Play in portrait with touch controls and choose b
 
 <p>
   <a href="screenshots/hello.png"><img src="screenshots/hello.png" width="280" alt="Welcome screen in the dark Atlas theme. Morgoth’s crown and two glowing Silmarils rise above the three peaks of Thangorodrim, with the gates of Angband below."></a>
-  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Explore finds copper in Eriador South. The same ASCII map is shown in the light and dark Atlas themes."></a>
+  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Elenor, a level 50 High-Elf Mage with all 30 spells learned, fights Sauron and his werewolves on Angband 99 (4,950 feet). The diagonal shows the same turn in the light and dark Atlas themes."></a>
 </p>
 
 ## Play on GitHub Pages
