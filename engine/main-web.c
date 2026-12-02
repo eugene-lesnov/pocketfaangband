@@ -1367,10 +1367,10 @@ EM_JS(void, set_world_map_status, (int light, const char *light_source, const ch
 });
 
 EM_JS(void, add_world_condition, (const char *label, const char *color, const char *group, int priority,
-        bool critical, bool compact_food, const char *description), {
+        bool critical, const char *description), {
     Module['worldConditions'].push({
         label: UTF8ToString(label), color: UTF8ToString(color), group: UTF8ToString(group),
-        hudPriority: priority, critical: !!critical, compactFood: !!compact_food, description: description ? UTF8ToString(description) : "",
+        hudPriority: priority, critical: !!critical, description: description ? UTF8ToString(description) : "",
     });
 });
 
@@ -1382,14 +1382,14 @@ EM_JS(void, add_explore_discovery, (int cell), {
     Module['worldMapStatus'].discoveries.cells.add(cell);
 });
 
-enum hud_priority { HUD_REMINDER, HUD_STUDY, HUD_FED, HUD_NORMAL, HUD_BENEFIT, HUD_URGENT, HUD_CRITICAL };
+enum hud_priority { HUD_REMINDER, HUD_STUDY, HUD_NORMAL, HUD_BENEFIT, HUD_URGENT, HUD_CRITICAL };
 
-static void publish_condition(const char *label, int attr, enum hud_priority priority, bool compact_food, const char *description)
+static void publish_condition(const char *label, int attr, enum hud_priority priority, const char *description)
 {
     char color[8];
     web_text_color(color, sizeof(color), attr);
     const char *group = priority >= HUD_URGENT ? "warnings" : priority == HUD_BENEFIT ? "benefits" : "other";
-    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, compact_food, description);
+    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, description);
 }
 
 static void publish_map_status(void)
@@ -1433,7 +1433,6 @@ static enum hud_priority effect_hud_priority(int effect)
         int food = player->timed[effect];
         if (food <= PY_FOOD_STARVE) return HUD_CRITICAL;
         if (food <= PY_FOOD_HUNGRY) return HUD_URGENT;
-        if (food <= PY_FOOD_FULL) return HUD_FED;
         int excess = food - PY_FOOD_FULL;
         if (!player->timed[TMD_ATT_VAMP] && 10 * excess >= PY_FOOD_MAX - PY_FOOD_FULL)
             return HUD_URGENT;
@@ -1449,30 +1448,30 @@ static enum hud_priority effect_hud_priority(int effect)
 static void publish_conditions(void)
 {
     char title[80];
-    if (fmt_title(title, sizeof(title), true)) publish_condition(title, COLOUR_L_BLUE, HUD_NORMAL, false, NULL);
+    if (fmt_title(title, sizeof(title), true)) publish_condition(title, COLOUR_L_BLUE, HUD_NORMAL, NULL);
     if (player_has(player, PF_TRAP)) {
         publish_condition(format("Traps %d/%d", player->num_traps, monster_trap_limit()),
-            COLOUR_WHITE, HUD_NORMAL, false, "Monster traps set on this level");
+            COLOUR_WHITE, HUD_NORMAL, "Monster traps set on this level");
     }
     if (player->state.shield_on_back && equipped_item_by_slot_name(player, "arm"))
-        publish_condition("Shield on back", COLOUR_YELLOW, HUD_NORMAL, false, "Reduced armor class and no shield bash");
+        publish_condition("Shield on back", COLOUR_YELLOW, HUD_NORMAL, "Reduced armor class and no shield bash");
     const struct object *armour = dragon_breath_armour();
     if (armour && armour->timeout)
-        publish_condition("Breath recharging", COLOUR_YELLOW, HUD_NORMAL, false, "Dragon scale mail is recharging");
+        publish_condition("Breath recharging", COLOUR_YELLOW, HUD_NORMAL, "Dragon scale mail is recharging");
     int moves = player->state.num_moves;
     if (moves)
-        publish_condition(format("Moves %+d", moves), COLOUR_L_TEAL, HUD_NORMAL, false, NULL);
-    if (player->unignoring) publish_condition("Unignoring", COLOUR_WHITE, HUD_NORMAL, false, NULL);
-    if (player->word_recall) publish_condition("Recall", COLOUR_WHITE, HUD_NORMAL, false, NULL);
-    if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, false, NULL);
+        publish_condition(format("Moves %+d", moves), COLOUR_L_TEAL, HUD_NORMAL, NULL);
+    if (player->unignoring) publish_condition("Unignoring", COLOUR_WHITE, HUD_NORMAL, NULL);
+    if (player->word_recall) publish_condition("Recall", COLOUR_WHITE, HUD_NORMAL, NULL);
+    if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, NULL);
     if (player->upkeep->new_spells) {
         bool has_book = player_book_has_unlearned_spells(player);
         publish_condition(format("Study (%d)", player->upkeep->new_spells),
-            has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER, false, NULL);
+            has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER, NULL);
     }
     if (player->upkeep->new_specialties)
         publish_condition(format("Spec. (%d)", player->upkeep->new_specialties),
-            COLOUR_VIOLET, HUD_STUDY, false, "Specialty available");
+            COLOUR_VIOLET, HUD_STUDY, "Specialty available");
     for (int effect = 0; effect < TMD_MAX; ++effect) {
         uint8_t attr;
         const char *label = timed_effect_status(effect, &attr);
@@ -1489,16 +1488,15 @@ static void publish_conditions(void)
                 description = command;
             }
         }
-        bool compact_food = effect == TMD_FOOD && player->timed[effect] > PY_FOOD_HUNGRY;
-        publish_condition(label, attr, effect_hud_priority(effect), compact_food, description);
+        publish_condition(label, attr, effect_hud_priority(effect), description);
     }
     if (square_isdtrap(cave, player->grid)) {
         bool edge = square_dtrap_edge(cave, player->grid);
-        publish_condition("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN, HUD_NORMAL, false, NULL);
+        publish_condition("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN, HUD_NORMAL, NULL);
     }
     for (int stat = 0; stat < STAT_MAX; ++stat) {
         if (player->stat_cur[stat] < player->stat_max[stat])
-            publish_condition(format("%.3s ↓", stat_names[stat]), COLOUR_YELLOW, HUD_URGENT, false, NULL);
+            publish_condition(format("%.3s ↓", stat_names[stat]), COLOUR_YELLOW, HUD_URGENT, NULL);
     }
 }
 
