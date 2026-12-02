@@ -1367,10 +1367,10 @@ EM_JS(void, set_world_map_status, (int light, const char *light_source, const ch
 });
 
 EM_JS(void, add_world_condition, (const char *label, const char *color, const char *group, int priority,
-        bool compact_food, const char *description), {
+        bool critical, bool compact_food, const char *description), {
     Module['worldConditions'].push({
         label: UTF8ToString(label), color: UTF8ToString(color), group: UTF8ToString(group),
-        hudPriority: priority, compactFood: !!compact_food, description: description ? UTF8ToString(description) : "",
+        hudPriority: priority, critical: !!critical, compactFood: !!compact_food, description: description ? UTF8ToString(description) : "",
     });
 });
 
@@ -1389,7 +1389,7 @@ static void publish_condition(const char *label, int attr, enum hud_priority pri
     char color[8];
     web_text_color(color, sizeof(color), attr);
     const char *group = priority >= HUD_URGENT ? "warnings" : priority == HUD_BENEFIT ? "benefits" : "other";
-    add_world_condition(label, color, group, priority, compact_food, description);
+    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, compact_food, description);
 }
 
 static void publish_map_status(void)

@@ -29,9 +29,7 @@ const zoomIn = document.querySelector("#zoom-in");
 const hud = document.querySelector("#hud");
 const vitals = document.querySelector("#vitals");
 const hudSummary = document.querySelector("#hud-summary");
-const hudWarnings = document.querySelector("#hud-warnings");
-const hudPreview = document.querySelector("#hud-preview");
-const hudAll = document.querySelector("#hud-all");
+const hudEffectGroups = Array.from(hudSummary.querySelectorAll(".hud-effect-group"));
 const hudCell = document.querySelector("#hud-cell");
 const hudCellLight = document.querySelector("#hud-cell-light");
 const hudClock = document.querySelector("#hud-clock");
@@ -713,17 +711,16 @@ function renderStatusList(list, statuses) {
 }
 
 let hudConditions = [];
-let warningsOnly = false;
+const maxNamedHudEffects = 3;
 
 function renderEffectLists() {
-    const entries = warningsOnly ? hudConditions.filter(effect => effect.group === "warnings") : hudConditions;
-    if (!entries.length) {
+    if (!hudConditions.length) {
         effectsDialog.close();
         return;
     }
-    effectsTitle.textContent = `Effects (${entries.length})`;
+    effectsTitle.textContent = `Effects (${hudConditions.length})`;
     for (const list of effectLists.children) {
-        renderStatusList(list, entries.filter(effect => effect.group === list.dataset.group));
+        renderStatusList(list, hudConditions.filter(effect => effect.group === list.dataset.group));
     }
 }
 
@@ -741,61 +738,38 @@ function positionEffectsDialog() {
 }
 
 function updateEffectsDisclosure() {
-    hudAll.setAttribute("aria-expanded", String(effectsDialog.open && !warningsOnly));
-    hudWarnings.setAttribute("aria-expanded", String(effectsDialog.open && warningsOnly));
+    hudSummary.setAttribute("aria-expanded", String(effectsDialog.open));
     updateHudSummaryLayout();
 }
 
-function showEffects(onlyWarnings) {
-    warningsOnly = onlyWarnings;
-    if (!effectsDialog.open) effectsDialog.showModal();
+hudSummary.addEventListener("click", () => {
+    effectsDialog.showModal();
     renderEffectLists();
     updateEffectsDisclosure();
     positionEffectsDialog();
     effectLists.scrollTop = 0;
-}
-
-hudAll.addEventListener("click", () => showEffects(false));
-hudWarnings.addEventListener("click", () => showEffects(true));
+});
 effectsDialog.addEventListener("close", updateEffectsDisclosure);
 effectsDialog.addEventListener("click", event => {
     if (event.target !== effectsDialog) return;
-    const hit = element => {
-        const box = element.getBoundingClientRect();
-        return event.clientX >= box.left && event.clientX < box.right &&
-            event.clientY >= box.top && event.clientY < box.bottom;
-    };
-    if (hit(effectsDialog)) return;
-    if (warningsOnly && hit(hudAll)) showEffects(false);
-    else effectsDialog.close();
+    const box = effectsDialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX >= box.right ||
+        event.clientY < box.top || event.clientY >= box.bottom) effectsDialog.close();
 });
 window.addEventListener("resize", positionEffectsDialog);
 new ResizeObserver(positionEffectsDialog).observe(hud);
 
 function updateHudSummaryLayout() {
     const foodOnly = hudConditions.length === 1 && hudConditions[0].compactFood && !effectsDialog.open;
-    hudSummary.classList.toggle("food-only", !!foodOnly && hudWarnings.hidden);
     hudFood.hidden = !foodOnly;
-    if (foodOnly) {
-        hudFood.hidden = hudFood.offsetTop !== currentPlace.offsetTop;
-        hudSummary.hidden = !hudFood.hidden;
-        hudAll.hidden = true;
-        return;
-    }
+    if (foodOnly) hudFood.hidden = hudFood.offsetTop !== currentPlace.offsetTop;
+    hudSummary.hidden = !hudConditions.length || !hudFood.hidden;
+    if (hudSummary.hidden || !hudSummary.offsetWidth) return;
 
-    hudSummary.hidden = false;
-    if (hudConditions.length !== 1 || (effectsDialog.open && !warningsOnly)) {
-        hudAll.hidden = !hudConditions.length;
-        return;
-    }
-
-    const label = hudWarnings.hidden ? hudPreview.firstElementChild : hudWarnings.firstElementChild;
-    const text = document.createRange();
-    text.selectNodeContents(label);
-    hudAll.style.position = "absolute";
-    const fits = text.getBoundingClientRect().width <= label.getBoundingClientRect().width;
-    hudAll.style.position = "";
-    hudAll.hidden = fits;
+    hudSummary.classList.toggle("food-only", foodOnly && hudConditions[0].group !== "warnings");
+    const counts = hudConditions.length > maxNamedHudEffects;
+    hudSummary.classList.toggle("counts", counts);
+    if (!counts && hudSummary.scrollWidth > hudSummary.clientWidth) hudSummary.classList.add("counts");
 }
 
 const hudLayoutObserver = new ResizeObserver(updateHudSummaryLayout);
@@ -805,29 +779,37 @@ for (const element of [hudSummary, hudCell.parentElement, currentPlace, levelFee
 
 function renderHudEffects(conditions) {
     const entries = [...conditions].sort((a, b) => b.hudPriority - a.hudPriority);
-    if (entries.length === hudConditions.length && entries.every(({ label, color, group, compactFood, description }, i) =>
+    if (entries.length === hudConditions.length && entries.every(({ label, color, group, compactFood, critical, description }, i) =>
         label === hudConditions[i].label && color === hudConditions[i].color &&
         group === hudConditions[i].group && compactFood === hudConditions[i].compactFood &&
-        description === hudConditions[i].description)) return;
+        critical === hudConditions[i].critical && description === hudConditions[i].description)) return;
     hudConditions = entries;
-    const warnings = entries.filter(effect => effect.group === "warnings");
-    const other = entries.filter(effect => effect.group !== "warnings");
-    hudWarnings.hidden = !warnings.length;
-    if (warnings.length) {
-        hudWarnings.firstElementChild.textContent = warnings[0].label;
-        hudWarnings.firstElementChild.style.color = gameTextColor(warnings[0].color);
-        hudWarnings.lastElementChild.textContent = warnings.length > 1 ? `+${warnings.length - 1}` : "";
-        hudWarnings.setAttribute("aria-label", `Show warnings: ${warnings.map(effect => effect.label).join(", ")}`);
+    for (const group of hudEffectGroups) {
+        const effects = entries.filter(effect => effect.group === group.dataset.group);
+        group.hidden = !effects.length;
+        group.replaceChildren();
+        if (!effects.length) continue;
+
+        const first = effects[0];
+        const count = document.createElement("span");
+        count.className = "hud-count";
+        if (first.critical) {
+            count.textContent = effects.length > 1 ? `${first.label} +${effects.length - 1}` : first.label;
+            count.style.color = gameTextColor(first.color);
+        } else {
+            count.textContent = `${group.dataset.label} ${effects.length}`;
+        }
+        group.append(count);
+        if (entries.length <= maxNamedHudEffects) {
+            for (const { label, color, description } of effects) {
+                const span = document.createElement("span");
+                span.textContent = label;
+                span.title = description;
+                span.style.color = gameTextColor(color);
+                group.append(span);
+            }
+        }
     }
-    hudPreview.hidden = !other.length;
-    for (const [i, span] of Array.from(hudPreview.children).entries()) {
-        const effect = i === 1 && warnings.length ? null : other[i];
-        span.textContent = effect?.label ?? "";
-        span.title = effect?.description ?? "";
-        span.style.color = effect ? gameTextColor(effect.color) : "";
-    }
-    hudAll.textContent = `All ${entries.length}`;
-    hudAll.setAttribute("aria-label", `All effects (${entries.length})`);
     if (entries.length === 1 && entries[0].compactFood) {
         hudFood.textContent = entries[0].label;
         hudFood.style.color = gameTextColor(entries[0].color);
@@ -1320,8 +1302,8 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     const inspectingCell = showPlayActions && !!context.mapCell?.actions;
     const focusStop = exploring && document.activeElement === exploreAction;
     vitals.disabled = disabled || !(command || context.character);
-    hudAll.disabled = hudWarnings.disabled = vitals.disabled || stopVisible;
-    if (effectsDialog.open && (hudAll.disabled || hud.hidden || hud.inert)) effectsDialog.close();
+    hudSummary.disabled = vitals.disabled || stopVisible;
+    if (effectsDialog.open && (hudSummary.disabled || hud.hidden || hud.inert)) effectsDialog.close();
     stopAction.hidden = !stopVisible;
     setActions(playKeys, showPlayActions || stopVisible, disabled && !stopVisible);
     playKeys.classList.toggle("stopping", stopVisible);
