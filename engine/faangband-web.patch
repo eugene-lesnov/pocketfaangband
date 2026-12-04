@@ -761,7 +761,7 @@ index 626df6b..5935682 100644
  			if (!t_mon) {
  				msg("No target monster selected!");
 diff --git a/src/cmd-core.c b/src/cmd-core.c
-index 19c9629..2800276 100644
+index 19c9629..6d16957 100644
 --- a/src/cmd-core.c
 +++ b/src/cmd-core.c
 @@ -35,6 +35,9 @@
@@ -795,7 +795,7 @@ index 19c9629..2800276 100644
 +{
 +	if (!repeat_prev_allowed) return NULL;
 +	struct command *cmd = last_command_idx >= 0 ? &cmd_queue[last_command_idx] : &last_command;
-+	if (cmd->code == CMD_GO_UP || cmd->code == CMD_GO_DOWN || cmd->code == CMD_EXPLORE ||
++	if (cmd->code == CMD_SLEEP || cmd->code == CMD_GO_UP || cmd->code == CMD_GO_DOWN || cmd->code == CMD_EXPLORE ||
 +			cmd->code == CMD_NAVIGATE_UP || cmd->code == CMD_NAVIGATE_DOWN) return NULL;
 +	if (cmd->fire_at_nearest) return "fire at nearest";
 +	if (cmd->code == CMD_WALK && repeat_hit_dir)
@@ -813,13 +813,14 @@ index 19c9629..2800276 100644
  
  struct command *cmdq_peek(void)
  {
-@@ -303,6 +330,14 @@ errr cmdq_push_copy(struct command *cmd)
+@@ -303,6 +330,15 @@ errr cmdq_push_copy(struct command *cmd)
  		 * If we're repeating a command, we duplicate the previous
  		 * command in the next command "slot".
  		 */
 +#ifdef __EMSCRIPTEN__
 +		struct command *previous = last_command_idx >= 0 ?
 +			&cmd_queue[last_command_idx] : &last_command;
++		if (previous->code == CMD_SLEEP) return 1;
 +		if (previous->code == CMD_WALK && repeat_hit_dir && !web_can_repeat_hit(previous, repeat_hit_dir))
 +			return 1;
 +		if (previous->fire_at_nearest && !target_set_closest(TARGET_KILL | TARGET_QUIET, NULL))
@@ -828,7 +829,7 @@ index 19c9629..2800276 100644
  		if (last_command_idx >= 0) {
  			assert(last_command_idx < CMD_QUEUE_SIZE);
  			if (last_command_idx != cmd_head) {
-@@ -419,6 +454,9 @@ bool cmdq_pop(cmd_context c)
+@@ -419,6 +455,9 @@ bool cmdq_pop(cmd_context c)
  	/* Now process it */
  	if (!cmd->background_command) {
  		last_command_idx = prev_cmd_idx(cmd_tail);
@@ -838,7 +839,7 @@ index 19c9629..2800276 100644
  	}
  	process_command(c, cmd);
  	return true;
-@@ -849,14 +887,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
+@@ -849,14 +888,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
  		return CMD_OK;
  
  	/* Introduce */
@@ -861,7 +862,7 @@ index 19c9629..2800276 100644
  		cmd_set_arg_string(cmd, arg, tmp);
  		if (cmd_get_arg_string(cmd, arg, str) == CMD_OK)
  			return CMD_OK;
-@@ -907,7 +952,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
+@@ -907,7 +953,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
  	}
  
  	/* We need to do extra work */
@@ -877,7 +878,7 @@ index 19c9629..2800276 100644
  		cmd_set_arg_direction(cmd, arg, *dir);
  		return CMD_OK;
  	}
-@@ -963,7 +1015,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
+@@ -963,7 +1016,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
  			return CMD_OK;
  	}
  
@@ -897,7 +898,7 @@ index 19c9629..2800276 100644
  		cmd_set_arg_target(cmd, arg, *target);
  		return CMD_OK;
  	}
-@@ -1119,7 +1182,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
+@@ -1119,7 +1183,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
  	if (cmd_get_arg_number(cmd, arg, amt) == CMD_OK)
  		return CMD_OK;
  
