@@ -2262,7 +2262,7 @@ index 29faa51..575a57a 100644
  /**
   * Information for "do_cmd_options()".
 diff --git a/src/player-attack.c b/src/player-attack.c
-index 0e3c260..4a0dbc2 100644
+index 0e3c260..c367f8e 100644
 --- a/src/player-attack.c
 +++ b/src/player-attack.c
 @@ -46,6 +46,9 @@
@@ -2326,13 +2326,14 @@ index 0e3c260..4a0dbc2 100644
  	disturb(p);
  
  	/* Initialize the energy used */
-@@ -1233,7 +1252,12 @@ void py_attack(struct player *p, struct loc grid)
+@@ -1233,7 +1252,13 @@ void py_attack(struct player *p, struct loc grid)
  	if ((player_has(p, PF_SHIELD_BASH) || player_has(p, PF_SHIELD_MAST))
  		&& monster_is_visible(mon)) {
  		/* Monster may die */
 -		if (attempt_shield_bash(p, mon, &fear)) return;
 +		if (attempt_shield_bash(p, mon, &fear)) {
 +#ifdef __EMSCRIPTEN__
++			web_mark_checkpoint_dirty();
 +			if (capture) web_capture_explore_stop(false);
 +#endif
 +			return;
@@ -2340,7 +2341,7 @@ index 0e3c260..4a0dbc2 100644
  	}
  
  	/* Specialty Ability */
-@@ -1255,6 +1279,9 @@ void py_attack(struct player *p, struct loc grid)
+@@ -1255,6 +1280,9 @@ void py_attack(struct player *p, struct loc grid)
  			slain = py_attack_real(player, grid, &fear);
  		}
  	}
@@ -2350,7 +2351,7 @@ index 0e3c260..4a0dbc2 100644
  
  	/* Hack - delay fear messages */
  	if (fear && monster_is_visible(mon)) {
-@@ -1740,7 +1767,10 @@ void do_cmd_fire_at_nearest(void) {
+@@ -1740,7 +1768,10 @@ void do_cmd_fire_at_nearest(void) {
  	if (!target_set_closest((TARGET_KILL | TARGET_QUIET), NULL)) return;
  
  	/* Fire! */
