@@ -1301,7 +1301,6 @@ function updateControls() {
 function layoutRangeActions(active, disabled) {
     if (!active) rangeActionsCollapsed = false;
     setActions(rangeActionsPanel, active && !rangeActionsCollapsed, disabled);
-    main.classList.toggle("range-menu-open", !rangeActionsPanel.hidden);
     rangeActionsPanel.parentElement.classList.toggle("show-range-actions", active);
     heroActions.setAttribute("aria-controls", active ? rangeActionsPanel.id : mapCellActions.id);
     if (active) {
@@ -1318,18 +1317,7 @@ function layoutRangeActions(active, disabled) {
             terminalKeys.hidden = true;
         }
     }
-    positionRangeJournal();
 }
-
-function positionRangeJournal() {
-    const open = !rangeActionsPanel.hidden && !journal.hidden && main.classList.contains("in-world");
-    const clearance = open ? Math.max(0, Math.ceil(mainView.getBoundingClientRect().bottom + 4 -
-        rangeActionsPanel.getBoundingClientRect().top)) : 0;
-    mainView.style.setProperty("--range-clearance", clearance + "px");
-    mainView.classList.toggle("range-health-room", clearance >= 56);
-}
-
-window.addEventListener("resize", positionRangeJournal);
 
 function updateMenuControls(disabled, choosing) {
     if (mode !== "save-slots") {
