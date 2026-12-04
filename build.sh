@@ -5,7 +5,7 @@ project_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 output_dir=${2:-"$project_dir/dist"}
 [[ $output_dir = /* ]] || output_dir="$PWD/$output_dir"
 source "$project_dir/engine/versions.sh"
-faangband_patch_date=2026-12-01
+faangband_patch_date=2026-12-04
 faangband_repo=${1:-${POCKETFAANGBAND_FAANGBAND_CACHE:-"$project_dir/.cache/faangband.git"}}
 
 pocketfaangband_version=${3:-dev}

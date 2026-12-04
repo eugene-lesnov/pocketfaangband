@@ -6607,7 +6607,7 @@ index b689c40..4b9cb0e 100644
  
  
 diff --git a/src/ui-input.c b/src/ui-input.c
-index 516b0d7..e34d3c4 100644
+index 516b0d7..e4f8757 100644
 --- a/src/ui-input.c
 +++ b/src/ui-input.c
 @@ -302,6 +302,9 @@ struct keypress inkey(void)
@@ -7060,7 +7060,7 @@ index 516b0d7..e34d3c4 100644
  
  	/* Ask until satisfied */
  	while (!dir) {
-@@ -1606,8 +1797,25 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1606,8 +1797,32 @@ static bool textui_get_aim_dir(int *dp)
  			p = "Direction ('5' for target, '*' or <click> to re-target, Escape to cancel)? ";
  
  		/* Get a command (or Cancel) */
@@ -7084,11 +7084,18 @@ index 516b0d7..e34d3c4 100644
 +			if (aimed && ke.mouse.button == 1) dir = DIR_TARGET;
 +			continue;
 +		}
++		if (ke.type == EVT_KBRD && (ke.key.code == '-' || ke.key.code == '+')) {
++			if (web_cycle_aim(ke.key.code == '+' ? 1 : -1, &location))
++				selecting = true;
++			else
++				bell();
++			continue;
++		}
 +#endif
  		if (ke.type == EVT_MOUSE) {
  			if (ke.mouse.button == 1) {
  				if (target_set_interactive(TARGET_KILL,
-@@ -1625,18 +1833,35 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1625,18 +1840,35 @@ static bool textui_get_aim_dir(int *dp)
  					dir = 5;
  			} else if (ke.key.code == '\'') {
  				/* Set to closest target */
@@ -7125,7 +7132,7 @@ index 516b0d7..e34d3c4 100644
  			} else {
  				/* Possible direction */
  				int keypresses_handled = 0;
-@@ -1659,12 +1884,12 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1659,12 +1891,12 @@ static bool textui_get_aim_dir(int *dp)
  						break;
  					}
  
@@ -7140,7 +7147,7 @@ index 516b0d7..e34d3c4 100644
  					ke = inkey_ex();
  				}
  			}
-@@ -1684,6 +1909,20 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1684,6 +1916,20 @@ static bool textui_get_aim_dir(int *dp)
  	return (true);
  }
  
@@ -7161,7 +7168,7 @@ index 516b0d7..e34d3c4 100644
  /**
   * Get a location from the user.
   *
-@@ -1796,9 +2035,21 @@ static int textui_get_count(void)
+@@ -1796,9 +2042,21 @@ static int textui_get_count(void)
  	while (1) {
  		struct keypress ke;
  
@@ -7183,7 +7190,7 @@ index 516b0d7..e34d3c4 100644
  		if (ke.code == ESCAPE)
  			return -1;
  
-@@ -1887,6 +2138,21 @@ ui_event textui_get_command(int *count)
+@@ -1887,6 +2145,21 @@ ui_event textui_get_command(int *count)
  		if (ke.type == EVT_DISCONNECT) {
  			break;
  		}
@@ -7206,10 +7213,10 @@ index 516b0d7..e34d3c4 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..12fdf0a 100644
+index 1182f0e..2c16f2b 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,157 @@
+@@ -24,6 +24,159 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7254,6 +7261,7 @@ index 1182f0e..12fdf0a 100644
 +void web_mark_walk_attack(void);
 +struct loc web_direction_grid(int x, int y);
 +void web_set_aim_options(bool selecting, struct loc location);
++bool web_cycle_aim(int step, struct loc *location);
 +bool web_aim_at_cell(int x, int y, struct loc *location);
 +void web_move_aim(int direction, struct loc *location);
 +void web_set_edit_value(const char *value, int cursor, bool initial);
@@ -7270,7 +7278,8 @@ index 1182f0e..12fdf0a 100644
 +	WEB_MAP_MOUSE_TAP, WEB_MAP_MOUSE_REPEAT };
 +bool web_map_cell(int x, int y, int gesture);
 +bool web_act_on_map_cell(int x, int y, int action);
-+void web_inspect_floor(struct player *p, struct object **items, int count);
++void web_inspect_floor(struct player *p, struct object **items, int count, struct loc grid);
++void web_show_floor_object(struct object *obj, struct loc grid);
 +void web_run_direction(int direction);
 +bool web_can_equip_light(const struct object *obj);
 +bool web_get_map_aim_dir(int *dir, struct loc grid);
@@ -7367,7 +7376,7 @@ index 1182f0e..12fdf0a 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +218,10 @@ struct command_list
+@@ -67,6 +220,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7378,7 +7387,7 @@ index 1182f0e..12fdf0a 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +259,7 @@ ui_event inkey_m(void);
+@@ -104,6 +261,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7386,7 +7395,7 @@ index 1182f0e..12fdf0a 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +270,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +272,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -11348,7 +11357,7 @@ index 514c73e..6216372 100644
  	/* Load the screen */
  	screen_load();
 diff --git a/src/ui-target.c b/src/ui-target.c
-index 4827b5d..a7ec37e 100644
+index 4827b5d..4e4b2cb 100644
 --- a/src/ui-target.c
 +++ b/src/ui-target.c
 @@ -39,6 +39,9 @@
@@ -11361,20 +11370,22 @@ index 4827b5d..a7ec37e 100644
  #include "ui-mon-lore.h"
  #include "ui-object.h"
  #include "ui-output.h"
-@@ -387,7 +390,12 @@ static ui_event target_recall_loop_object(struct object *obj, int y, int x,
+@@ -387,7 +390,13 @@ static ui_event target_recall_loop_object(struct object *obj, int y, int x,
  	while (1) {
  		if (recall) {
- 			display_object_recall_interactive(cave->objects[obj->oidx]);
+-			display_object_recall_interactive(cave->objects[obj->oidx]);
 +#ifdef __EMSCRIPTEN__
++			web_show_floor_object(cave->objects[obj->oidx], loc(x, y));
 +			recall = false;
 +			continue;
 +#else
++			display_object_recall_interactive(cave->objects[obj->oidx]);
  			press = inkey_m();
 +#endif
  		} else {
  			char o_name[80];
  
-@@ -501,7 +509,11 @@ static bool aux_hallucinate(struct chunk *c, struct player *p,
+@@ -501,7 +510,11 @@ static bool aux_hallucinate(struct chunk *c, struct player *p,
  	prt(out_val, 0, 0);
  	move_cursor_relative(auxst->grid.y, auxst->grid.x);
  
@@ -11386,7 +11397,7 @@ index 4827b5d..a7ec37e 100644
  
  	/* Stop on everything but "return" */
  	return auxst->press.key.code != KC_ENTER;
-@@ -546,8 +558,14 @@ static bool aux_monster(struct chunk *c, struct player *p,
+@@ -546,8 +559,14 @@ static bool aux_monster(struct chunk *c, struct player *p,
  	while (1) {
  		/* Recall or target */
  		if (recall) {
@@ -11401,12 +11412,12 @@ index 4827b5d..a7ec37e 100644
  		} else {
  			char buf[80];
  
-@@ -757,6 +775,29 @@ static bool aux_trap(struct chunk *c, struct player *p,
+@@ -757,6 +776,29 @@ static bool aux_trap(struct chunk *c, struct player *p,
  	return true;
  }
  
 +#ifdef __EMSCRIPTEN__
-+void web_inspect_floor(struct player *p, struct object **items, int count)
++void web_inspect_floor(struct player *p, struct object **items, int count, struct loc grid)
 +{
 +	struct menu *m = menu_dynamic_new();
 +	int pos;
@@ -11422,7 +11433,7 @@ index 4827b5d..a7ec37e 100644
 +	while ((pos = menu_dynamic_select(m)) >= 0) {
 +		track_object(p->upkeep, items[pos]);
 +		handle_stuff(p);
-+		display_object_recall_interactive(items[pos]);
++		web_show_floor_object(items[pos], grid);
 +	}
 +	menu_dynamic_free(m);
 +}
@@ -11431,17 +11442,17 @@ index 4827b5d..a7ec37e 100644
  /**
   * Help target_set_interactive_aux():  handle objects.
   */
-@@ -820,6 +861,9 @@ static bool aux_object(struct chunk *c, struct player *p,
+@@ -820,6 +862,9 @@ static bool aux_object(struct chunk *c, struct player *p,
  					auxst->grid.y)
  					|| (auxst->press.type == EVT_KBRD
  					&& auxst->press.key.code == 'r')) {
 +#ifdef __EMSCRIPTEN__
-+				web_inspect_floor(p, floor_list, floor_num);
++				web_inspect_floor(p, floor_list, floor_num, auxst->grid);
 +#else
  				int pos;
  				while (1) {
  					/* Save screen */
-@@ -853,6 +897,7 @@ static bool aux_object(struct chunk *c, struct player *p,
+@@ -853,6 +898,7 @@ static bool aux_object(struct chunk *c, struct player *p,
  					}
  					break;
  				}
@@ -11449,7 +11460,7 @@ index 4827b5d..a7ec37e 100644
  
  				/*
  				 * Now that the user's done with the display
-@@ -1341,8 +1386,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1341,8 +1387,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  					player->grid.y, player->grid.x);
  
  		/* Describe and Prompt */
@@ -11475,7 +11486,7 @@ index 4827b5d..a7ec37e 100644
  
  		/* Remove the path */
  		if (path_drawn) load_path(path_n, path_g, path_char, path_attr);
-@@ -1391,11 +1453,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1391,11 +1454,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			}
  			done = true;
  
@@ -11493,7 +11504,7 @@ index 4827b5d..a7ec37e 100644
  			/* If they clicked on an edge of the map, drag the cursor further
  			   to trigger a panel scroll */
  			if (press.mouse.y <= 1) {
-@@ -1407,6 +1474,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1407,6 +1475,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			} else if (press.mouse.x >= Term->wid - 2) {
  				x++;
  			}

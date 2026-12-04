@@ -289,10 +289,10 @@ cmd_code web_set_direction_command(cmd_code code)
     return previous;
 }
 
-EM_JS(void, set_aim_options, (bool current, bool nearest, bool selecting, int x, int y,
-        const int *path, int length, const char *description), {
+EM_JS(void, set_aim_options, (bool current, bool nearest, bool selecting, int target_count,
+        int x, int y, const int *path, int length, const char *description), {
     Module['inputContext'] = { current: !!current, nearest: !!nearest, selecting: !!selecting,
-        target: current ? { x, y } : undefined,
+        targetCount: target_count, target: current ? { x, y } : undefined,
         aimPath: length ? HEAP32.slice(path >>> 2, (path >>> 2) + length) : undefined,
         targetDescription: UTF8ToString(description), prepared: Module['aimCommand'] };
 });
@@ -570,7 +570,7 @@ EM_JS(void, set_detail_text, (const wchar_t *text, const uint8_t *attrs, size_t 
     else if (target === "trade") context.trade.description = detail;
     else if (target === "results") context.resultsList.description = detail;
     else if (target === "ending") context.outcome.art = detail;
-    else if (context?.monsterCell) context.detail = detail;
+    else if (context?.mapDetail) context.detail = detail;
     else Module['inputContext'] = { detail };
 });
 
@@ -1603,6 +1603,11 @@ static bool has_aim_target(void)
     return false;
 }
 
+static struct point_set *aim_targets(void)
+{
+    return target_get_monsters(TARGET_KILL, NULL, !web_has_overhead_map());
+}
+
 void web_set_aim_options(bool selecting, struct loc location)
 {
     const bool overhead = web_has_overhead_map();
@@ -1631,7 +1636,10 @@ void web_set_aim_options(bool selecting, struct loc location)
         if (target_able(mon)) monster_desc(description, sizeof(description), mon, MDESC_IND_VIS);
         else coords_desc(description, sizeof(description), grid.y, grid.x);
     }
-    set_aim_options(current, has_aim_target(), selecting,
+    struct point_set *targets = aim_targets();
+    int target_count = point_set_size(targets);
+    point_set_dispose(targets);
+    set_aim_options(current, target_count > 0 || (!overhead && has_aim_target()), selecting, target_count,
         origin_x + (grid.x - map->offset_x) * tile_width,
         origin_y + (grid.y - map->offset_y) * tile_height, path_cells, path_count, description);
 }
@@ -1649,6 +1657,24 @@ static bool aim_at_grid(struct loc grid, struct loc *location)
     health_track(player->upkeep, mon);
     *location = loc(0, 0);
     return true;
+}
+
+bool web_cycle_aim(int step, struct loc *location)
+{
+    struct point_set *targets = aim_targets();
+    int count = point_set_size(targets);
+    bool aimed = false;
+    if (count) {
+        struct loc current = *location;
+        if (!current.x && target_okay()) target_get(&current);
+        int index = 0;
+        while (index < count && !loc_eq(current, targets->pts[index])) index++;
+        if (index == count) index = step > 0 ? 0 : count - 1;
+        else index = (index + step + count) % count;
+        aimed = aim_at_grid(targets->pts[index], location);
+    }
+    point_set_dispose(targets);
+    return aimed;
 }
 
 bool web_aim_at_cell(int x, int y, struct loc *location)
@@ -2043,24 +2069,36 @@ bool web_map_cell(int x, int y, int gesture)
     return false;
 }
 
-EM_JS(void, set_map_monster_detail, (int x, int y, const char *title), {
-    Module['inputContext'] = { monsterCell: { x, y }, prompt: UTF8ToString(title).trim() };
+EM_JS(void, set_map_detail, (int x, int y, const char *location, const char *monster_name), {
+    Module['inputContext'] = { mapDetail: { cell: { x, y }, location: UTF8ToString(location),
+        monsterName: monster_name ? UTF8ToString(monster_name).trim() : undefined } };
 });
+
+static void describe_map_detail(struct loc grid, const char *monster_name)
+{
+    struct loc cell = overhead_cell(grid);
+    char location[32];
+    coords_desc(location, sizeof(location), grid.y, grid.x);
+    set_map_detail(cell.x, cell.y, location, monster_name);
+}
 
 void web_show_monster_details(const struct monster *mon, const struct monster_lore *lore)
 {
-    struct loc cell = overhead_cell(mon->grid);
-    struct loc offset = loc_diff(mon->grid, player->grid);
-    char name[200], title[256];
+    char name[240];
     const char *status = "";
     bool neutral = mon->target.midx >= 0;
     if (mon->m_timed[MON_TMD_SLEEP] > 0) status = neutral ? " (asleep, neutral)" : " (asleep)";
     else if (neutral) status = " (neutral)";
     get_mon_name(name, sizeof(name), mon->race, mon->player_race, 1);
-    strnfmt(title, sizeof(title), "%s%s · %d %c %d %c", name, status,
-        ABS(offset.y), offset.y <= 0 ? 'N' : 'S', ABS(offset.x), offset.x <= 0 ? 'W' : 'E');
-    set_map_monster_detail(cell.x, cell.y, title);
+    my_strcat(name, status, sizeof(name));
+    describe_map_detail(mon->grid, name);
     lore_show_interactive(mon->race, lore);
+}
+
+void web_show_floor_object(struct object *obj, struct loc grid)
+{
+    describe_map_detail(grid, NULL);
+    display_object_recall_interactive(obj);
 }
 
 bool web_act_on_map_cell(int x, int y, int action)
@@ -2084,8 +2122,8 @@ bool web_act_on_map_cell(int x, int y, int action)
     }
     if (action == MAP_DETAILS || action == MAP_INSPECT || action == MAP_FLOOR) {
         if (action == MAP_DETAILS) web_show_monster_details(mon, get_lore(mon->race));
-        else if (action == MAP_FLOOR) web_inspect_floor(player, objects, count);
-        else display_object_recall_interactive(objects[0]);
+        else if (action == MAP_FLOOR) web_inspect_floor(player, objects, count, grid);
+        else web_show_floor_object(objects[0], grid);
         web_map_cell(x, y, WEB_MAP_HOLD);
         return false;
     }
