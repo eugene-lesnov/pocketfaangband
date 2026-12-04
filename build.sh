@@ -6,6 +6,7 @@ output_dir=${2:-"$project_dir/dist"}
 [[ $output_dir = /* ]] || output_dir="$PWD/$output_dir"
 source "$project_dir/engine/versions.sh"
 faangband_patch_date=2026-12-01
+faangband_repo=${1:-${POCKETFAANGBAND_FAANGBAND_CACHE:-"$project_dir/.cache/faangband.git"}}
 
 pocketfaangband_version=${3:-dev}
 if [[ -z ${3:-} && -f "$project_dir/VERSION" ]]; then
@@ -22,7 +23,25 @@ if [[ -L $output_dir ]] || [[ -e $output_dir && ( ! -d $output_dir || -n $(ls -A
     exit 1
 fi
 
-if ! command -v emcc >/dev/null || [[ $(emcc -dumpversion) != "$emscripten_version" ]]; then
+if ! command -v emcc >/dev/null || [[ $(emcc -dumpversion 2>/dev/null) != "$emscripten_version" ]]; then
+    if [[ -z ${POCKETFAANGBAND_BUILD_CONTAINER:-} ]] && command -v docker >/dev/null; then
+        output_parent=$(realpath -m -- "$(dirname -- "$output_dir")")
+        mkdir -p -- "$output_parent"
+        mounts=(-v "$project_dir:/project:ro" -v "$output_parent:$output_parent")
+        container_repo=
+        if [[ -n ${1:-} ]]; then
+            git_dir=$(git -C "$faangband_repo" rev-parse --path-format=absolute --git-common-dir)
+            mounts+=(-v "$git_dir:/upstream:ro")
+            container_repo=/upstream
+        elif [[ ! -f "$project_dir/faangband/docs/copying.rst" ]]; then
+            mkdir -p -- "$faangband_repo"
+            mounts+=(-v "$(realpath -- "$faangband_repo"):/upstream-cache")
+        fi
+        exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e POCKETFAANGBAND_BUILD_CONTAINER=1 -e POCKETFAANGBAND_FAANGBAND_CACHE=/upstream-cache \
+            "${mounts[@]}" -w /project "emscripten/emsdk:$emscripten_version" \
+            bash build.sh "$container_repo" "$output_parent/$(basename -- "$output_dir")" "$pocketfaangband_version"
+    fi
     printf 'Activate Emscripten %s before building PocketFAangband.\n' "$emscripten_version" >&2
     exit 1
 fi
@@ -35,13 +54,12 @@ mkdir -p "$source_dir"/{faangband,deploy,engine,web,emscripten}
 cp "$project_dir"/{build.sh,serve.py,COPYING,ATTRIBUTION.md} "$source_dir/"
 cp "$project_dir"/deploy/{release.py,legacy-worker.js} "$source_dir/deploy/"
 cp "$project_dir"/engine/{faangband-web.patch,main-web.c,versions.sh} "$source_dir/engine/"
-cp "$project_dir"/web/{index.html,licenses.html,manifest.webmanifest,icon.svg,icon-192.png,icon-512.png,style.css,theme.js,terminal.js,inscriptions.js,frame-renderer.js,explore-camera.js,tiles.js,offline.js,engine-worker.js,sw.js} "$source_dir/web/"
+cp "$project_dir"/web/* "$source_dir/web/"
 printf '%s\n' "$pocketfaangband_version" > "$source_dir/VERSION"
 
 if [[ -z ${1:-} && -f "$project_dir/faangband/docs/copying.rst" ]]; then
     cp -R "$project_dir/faangband/." "$source_dir/faangband/"
 else
-    faangband_repo=${1:-"$project_dir/.cache/faangband.git"}
     if [[ -z ${1:-} ]]; then
         mkdir -p -- "$faangband_repo"
         (
@@ -82,9 +100,9 @@ else
     )
 fi
 
-tar -C "$emscripten_dir" --exclude=__pycache__ --exclude=test --exclude=tests -cf - \
-    LICENSE AUTHORS src system/include system/lib/{libc,compiler-rt,pthread,dlmalloc.c} \
-    tools/{file_packager.py,system_libs.py} | tar -xf - -C "$source_dir/emscripten"
+cp "$emscripten_dir"/{LICENSE,AUTHORS,system/lib/dlmalloc.c} "$source_dir/emscripten/"
+cp "$emscripten_dir/system/lib/libc/musl/COPYRIGHT" "$source_dir/emscripten/musl-COPYRIGHT"
+cp "$emscripten_dir/system/lib/compiler-rt/LICENSE.TXT" "$source_dir/emscripten/compiler-rt-LICENSE.TXT"
 
 cd -- "$build_dir"
 tar --format=gnu --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 \
@@ -108,8 +126,8 @@ sed -i "s/__POCKETFAANGBAND_PROFILE__/$profile_name/" site/{engine-worker,termin
 cp "$source_dir/COPYING" site/gpl-2.0.txt
 cp "$source_dir/emscripten/LICENSE" site/emscripten-license.txt
 cp "$source_dir/emscripten/AUTHORS" site/emscripten-authors.txt
-cp "$source_dir/emscripten/system/lib/libc/musl/COPYRIGHT" site/musl-copyright.txt
-cp "$source_dir/emscripten/system/lib/compiler-rt/LICENSE.TXT" site/compiler-rt-license.txt
+cp "$source_dir/emscripten/musl-COPYRIGHT" site/musl-copyright.txt
+cp "$source_dir/emscripten/compiler-rt-LICENSE.TXT" site/compiler-rt-license.txt
 
 cd -- "$source_dir/faangband"
 cp "$source_dir/engine/main-web.c" src/main-web.c

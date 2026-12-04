@@ -28,7 +28,7 @@ python3 -m http.server 8768 --bind 127.0.0.1 --directory dist
 
 ## Build and run locally
 
-On Linux, install Git, Bash, GNU Make, GNU tar, `flock` (util-linux) and Python 3.11 or newer, then activate Emscripten 4.0.7. [Emscripten setup instructions](https://emscripten.org/docs/tools_reference/emsdk.html#how-do-i-install-a-specific-version)
+On Linux, build with Emscripten 4.0.7, Git, Bash, GNU Make, GNU tar, `flock` (util-linux) and Python 3.10 or newer. If the pinned SDK is inactive and Docker is available, `build.sh` uses the `emscripten/emsdk:4.0.7` image. [Emscripten setup instructions](https://emscripten.org/docs/tools_reference/emsdk.html#how-do-i-install-a-specific-version)
 
 ```sh
 git clone https://github.com/eugene-lesnov/pocketfaangband.git
@@ -37,6 +37,6 @@ bash build.sh
 python3 serve.py
 ```
 
-The first build downloads the pinned FAangband revision into `.cache/faangband.git`. Later builds reuse it offline. If you already have that revision locally, you can pass its repository path to `bash build.sh /path/to/FAangband`. The release source archive includes the engine sources. Build into an empty or absent `dist/` folder.
+The first build downloads the pinned FAangband revision into `.cache/faangband.git`. Later builds reuse it offline. Set `POCKETFAANGBAND_FAANGBAND_CACHE` to choose another cache directory. If you already have that revision locally, you can pass its repository path to `bash build.sh /path/to/FAangband`. The release source archive includes the engine sources. Build into an empty or absent `dist/` folder.
 
 [Sources and licenses](ATTRIBUTION.md) 
