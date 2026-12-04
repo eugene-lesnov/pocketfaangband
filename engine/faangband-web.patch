@@ -761,7 +761,7 @@ index 626df6b..5935682 100644
  			if (!t_mon) {
  				msg("No target monster selected!");
 diff --git a/src/cmd-core.c b/src/cmd-core.c
-index 19c9629..6d16957 100644
+index 19c9629..af25159 100644
 --- a/src/cmd-core.c
 +++ b/src/cmd-core.c
 @@ -35,6 +35,9 @@
@@ -829,7 +829,7 @@ index 19c9629..6d16957 100644
  		if (last_command_idx >= 0) {
  			assert(last_command_idx < CMD_QUEUE_SIZE);
  			if (last_command_idx != cmd_head) {
-@@ -419,6 +455,9 @@ bool cmdq_pop(cmd_context c)
+@@ -419,7 +455,13 @@ bool cmdq_pop(cmd_context c)
  	/* Now process it */
  	if (!cmd->background_command) {
  		last_command_idx = prev_cmd_idx(cmd_tail);
@@ -838,8 +838,12 @@ index 19c9629..6d16957 100644
 +#endif
  	}
  	process_command(c, cmd);
++#ifdef __EMSCRIPTEN__
++	if (cmd->code == CMD_SLEEP) web_note_forced_turn();
++#endif
  	return true;
-@@ -849,14 +888,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
+ }
+@@ -849,14 +891,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
  		return CMD_OK;
  
  	/* Introduce */
@@ -862,7 +866,7 @@ index 19c9629..6d16957 100644
  		cmd_set_arg_string(cmd, arg, tmp);
  		if (cmd_get_arg_string(cmd, arg, str) == CMD_OK)
  			return CMD_OK;
-@@ -907,7 +953,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
+@@ -907,7 +956,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
  	}
  
  	/* We need to do extra work */
@@ -878,7 +882,7 @@ index 19c9629..6d16957 100644
  		cmd_set_arg_direction(cmd, arg, *dir);
  		return CMD_OK;
  	}
-@@ -963,7 +1016,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
+@@ -963,7 +1019,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
  			return CMD_OK;
  	}
  
@@ -898,7 +902,7 @@ index 19c9629..6d16957 100644
  		cmd_set_arg_target(cmd, arg, *target);
  		return CMD_OK;
  	}
-@@ -1119,7 +1183,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
+@@ -1119,7 +1186,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
  	if (cmd_get_arg_number(cmd, arg, amt) == CMD_OK)
  		return CMD_OK;
  
@@ -7305,10 +7309,10 @@ index 516b0d7..9c8dc55 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..4a55f17 100644
+index 1182f0e..7724acf 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,164 @@
+@@ -24,6 +24,165 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7352,6 +7356,7 @@ index 1182f0e..4a55f17 100644
 +void web_mark_nearest_fire(void);
 +const char *web_repeat_label(void);
 +void web_mark_walk_attack(int dir);
++void web_note_forced_turn(void);
 +bool web_can_repeat_hit(struct command *cmd, int hit_dir);
 +struct loc web_direction_grid(int x, int y);
 +void web_set_aim_options(bool selecting, struct loc location);
@@ -7473,7 +7478,7 @@ index 1182f0e..4a55f17 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +225,10 @@ struct command_list
+@@ -67,6 +226,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7484,7 +7489,7 @@ index 1182f0e..4a55f17 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +266,7 @@ ui_event inkey_m(void);
+@@ -104,6 +267,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7492,7 +7497,7 @@ index 1182f0e..4a55f17 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +277,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +278,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);

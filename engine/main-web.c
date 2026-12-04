@@ -75,6 +75,10 @@ static bool checkpoint_dirty;
 static bool checkpoint_failed;
 static uint32_t checkpoint_energy = UINT32_MAX;
 static const struct player_shape *checkpoint_shape;
+static int forced_turns;
+static int forced_start_hp;
+static bool was_paralyzed;
+static bool was_knocked_out;
 static bool action_messages_pending;
 static bool capture_explore_stop;
 static bool capture_next_explore_stop_message;
@@ -2437,6 +2441,29 @@ bool web_delete_save_file(const char *path, const char *panic)
     return delete_save_file(path, panic);
 }
 
+void web_note_forced_turn(void)
+{
+    if (!forced_turns) {
+        forced_start_hp = player->chp;
+        was_paralyzed = was_knocked_out = false;
+    }
+    forced_turns++;
+    was_paralyzed |= player->timed[TMD_PARALYZED] != 0;
+    was_knocked_out |= player_timed_grade_eq(player, TMD_STUN, "Knocked Out");
+}
+
+static void report_forced_turns(void)
+{
+    char message[128];
+    const char *reason = was_paralyzed && was_knocked_out ? "Paralyzed / Knocked Out" :
+        was_paralyzed ? "Paralyzed" : "Knocked Out";
+    strnfmt(message, sizeof(message), "%s for %d turn%s. HP %d → %d.", reason,
+        forced_turns, PLURAL(forced_turns), forced_start_hp, player->chp);
+    forced_turns = 0;
+    message_add(message, MSG_NOTICE);
+    web_capture_action_message(message, MSG_NOTICE);
+}
+
 static ui_event_type wait_for_input(void)
 {
     bool map_visible = textui_map_is_visible();
@@ -2450,6 +2477,9 @@ static ui_event_type wait_for_input(void)
     if (mode == WEB_INPUT_TARGET && !map_visible) mode = WEB_INPUT_DETAILS;
     if (mode == WEB_INPUT_DIRECTION && direction_command == CMD_RUN) mode = WEB_INPUT_RUN_DIRECTION;
     pace_map_route = false;
+
+    if (!playing) forced_turns = 0;
+    else if (mode == WEB_INPUT_COMMAND && forced_turns) report_forced_turns();
 
     bool checkpoint = playing && character_dungeon &&
         (checkpoint_energy != player->total_energy || checkpoint_shape != player->shape ||
