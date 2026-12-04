@@ -335,8 +335,7 @@ const extraCommands = [
 ];
 const quickSlotCommands = [useCommand, packCommand, ...extraCommands.filter(entry => entry[3] && entry !== useCommand),
     stealCommand, shapeCommand, houseCommand];
-const panelTitles = { menu: "Menu", commands: "Commands", tiles: "Tiles", character: "Character",
-    "touch-settings": "Touch settings" };
+const panelTitles = { menu: "Menu", commands: "Commands", tiles: "Tiles", character: "Character" };
 const screenTitles = new Map([
     ["aim", "Aim"], ["run-direction", "Run"], ["direction", "Direction"], ["locate", "Locate player on map"],
     ["overview", "Full map"], ["details", "Details"], ["help", "Help"], ["history", "Character history"],
@@ -472,10 +471,20 @@ function savePreferences() {
     }
 }
 
-function applyPreferences() {
+const padSideMenu = document.createElement("button");
+padSideMenu.type = "button";
+function updatePadSide() {
     main.classList.toggle("left-handed", preferences.leftHanded);
+    padSideMenu.textContent = preferences.leftHanded ? "Direction pad: Left" : "Direction pad: Right";
 }
-applyPreferences();
+padSideMenu.addEventListener("click", () => {
+    preferences.leftHanded = !preferences.leftHanded;
+    savePreferences();
+    updatePadSide();
+    updateControls();
+    recenterView();
+});
+updatePadSide();
 
 function draw() {
     if (drawPending) return;
@@ -1228,7 +1237,7 @@ function closeInputPanel(closeKeyboard = true) {
         dismissMapActions();
         return true;
     }
-    if (["tiles", "touch-settings", "commands"].includes(openPanel) && panelTrigger === openMenu) {
+    if (["tiles", "commands"].includes(openPanel) && panelTrigger === openMenu) {
         showPanel("menu", panelTrigger);
         return true;
     }
@@ -3152,60 +3161,45 @@ function renderQuickActions({ roguelike, quickActions }) {
     setKeyHint(repeatAction);
 }
 
+function actionPreference(label, setting, choices) {
+    const select = document.createElement("select");
+    for (const [value, name] of choices) select.add(new Option(name, value, false, preferences[setting] === value));
+    if (!choices.some(([value]) => value === preferences[setting])) {
+        const missing = new Option("Keymap unavailable", preferences[setting], false, true);
+        missing.disabled = true;
+        select.add(missing);
+    }
+    select.onchange = () => {
+        preferences[setting] = select.value;
+        savePreferences();
+        if (world?.quickActions) renderQuickActions(world);
+    };
+    const field = document.createElement("label");
+    field.className = "action-preference";
+    field.append(label, select);
+    return field;
+}
+
+function actionButtonSettings() {
+    const mappings = world?.quickActions?.keymaps ?? [];
+    const slotChoices = [...quickSlotCommands, ...mappings.map(entry => [entry.id, entry.label])];
+    const section = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Customize action buttons";
+    section.className = "action-button-settings";
+    section.append(summary,
+        actionPreference("First quick action", "firstAction", slotChoices),
+        actionPreference("Second quick action", "secondAction", slotChoices),
+        actionPreference("Preferred combat action", "combat",
+            [["cast", spellCommands.cast[1]], ["fire", fireCommand[1]], ["throw", throwCommand[1]]]));
+    section.addEventListener("toggle", updatePickerOverflow);
+    return section;
+}
+
 function renderActionsPanel() {
     actionsScreen.setAttribute("aria-label", panelTitles[openPanel]);
     actionsScreen.scrollTop = 0;
     const currentGraphics = views.map.frame?.graphicsMode ?? 0;
-    if (openPanel === "touch-settings") {
-        const mappings = world?.quickActions?.keymaps ?? [];
-        const slotChoices = [...quickSlotCommands, ...mappings.map(entry => [entry.id, entry.label])];
-        function selectAction(label, setting, choices) {
-            const select = document.createElement("select");
-            for (const [value, name] of choices) select.add(new Option(name, value, false, preferences[setting] === value));
-            if (!choices.some(([value]) => value === preferences[setting])) {
-                const missing = new Option("Keymap unavailable", preferences[setting], false, true);
-                missing.disabled = true;
-                select.add(missing);
-            }
-            select.onchange = () => {
-                preferences[setting] = select.value;
-                savePreferences();
-                if (world?.quickActions) renderQuickActions(world);
-            };
-            const field = document.createElement("label");
-            field.className = "action-preference";
-            field.append(label, select);
-            return field;
-        }
-        actionsScreen.replaceChildren(
-            selectAction("Preferred combat action", "combat",
-                [["cast", spellCommands.cast[1]], ["fire", fireCommand[1]], ["throw", throwCommand[1]]]),
-            selectAction("First quick action", "firstAction", slotChoices),
-            selectAction("Second quick action", "secondAction", slotChoices), ...[
-            ["leftHanded", "Direction pad on the left", "Keep movement controls beside your left thumb."],
-            ["fastAim", "Fast targeting", "Tap a monster to use the prepared spell or item immediately. Turn off to preview and confirm."],
-            ["tapToMove", "Tap map to move", "Turn off to inspect cells with a tap and move with the direction pad."],
-        ].map(([key, label, detail]) => {
-            const button = makeButton(`${label}. ${detail}`);
-            const text = document.createElement("span");
-            const hint = document.createElement("small");
-            text.textContent = label;
-            hint.textContent = detail;
-            text.append(hint);
-            button.replaceChildren(text);
-            button.setAttribute("aria-pressed", String(preferences[key]));
-            button.onclick = () => {
-                preferences[key] = !preferences[key];
-                savePreferences();
-                applyPreferences();
-                button.setAttribute("aria-pressed", String(preferences[key]));
-                updateControls();
-                recenterView();
-            };
-            return button;
-        }));
-        return;
-    }
     if (openPanel === "tiles") {
         const rows = [...graphicsModes].map(([id, { label }]) => {
             const button = makeInput("set-tiles", id, label);
@@ -3217,7 +3211,7 @@ function renderActionsPanel() {
         return;
     }
     if (openPanel === "commands" && world?.quickActions?.commanding) {
-        actionsScreen.replaceChildren(...monsterCommandsList.map(([key, label]) =>
+        actionsScreen.replaceChildren(actionButtonSettings(), ...monsterCommandsList.map(([key, label]) =>
             makeInput("quick-action", keyCode(key), label)));
         return;
     }
@@ -3247,12 +3241,10 @@ function renderActionsPanel() {
         tilesMenu.textContent = `Tiles: ${graphicsModes.get(currentGraphics).label}`;
         const commands = makeButton("Commands");
         commands.onclick = () => showPanel("commands", openMenu);
-        const settings = makeButton("Touch settings");
-        settings.onclick = () => showPanel("touch-settings", openMenu);
-        rows.unshift(commands, tilesMenu, themeMenu, settings);
+        rows.unshift(commands, tilesMenu, themeMenu, padSideMenu);
     }
     if (openPanel === "commands") {
-        const grouped = [];
+        const grouped = [actionButtonSettings()];
         for (const [title, keys] of [
             ["Explore", ["p", ".", "R", "l", "[", "]", "<", ">", "M", "#", "/"]],
             ["Fight", ["m", "f", "v", "h", "*", "s"]],
@@ -3468,6 +3460,24 @@ function scrollMenuRowIntoView(row, scrollArea) {
     else if (bounds.bottom > screen.bottom) scrollArea.scrollTop += bounds.bottom - screen.bottom;
 }
 
+function mapTapOption(setting, label, detail) {
+    const button = makeButton(label);
+    button.className = "map-tap-option";
+    button.setAttribute("aria-description", detail);
+    const text = document.createElement("span");
+    const hint = document.createElement("small");
+    hint.textContent = detail;
+    text.append(label, hint);
+    button.replaceChildren(text);
+    button.setAttribute("aria-pressed", String(preferences[setting]));
+    button.onclick = () => {
+        preferences[setting] = !preferences[setting];
+        savePreferences();
+        button.setAttribute("aria-pressed", String(preferences[setting]));
+    };
+    return button;
+}
+
 function renderMenu(state, description = state?.description ?? "") {
     const { screen: menuScreen, description: menuDescription, rows: menuRows,
         sections: menuSections, summary: menuSummary, items: menuItems, empty: menuEmpty } = activeList;
@@ -3648,6 +3658,13 @@ function renderMenu(state, description = state?.description ?? "") {
         } else {
             (ending ? endings : choices).push(button);
         }
+    }
+    if (state.options === "Options") {
+        choices.push(
+            mapTapOption("tapToMove", "Tap map to move",
+                "Turn off to inspect cells with a tap and move with the direction pad."),
+            mapTapOption("fastAim", "Fast targeting",
+                "Tap a monster to use the prepared spell or item immediately. Turn off to preview and confirm."));
     }
     menuRows.replaceChildren(...choices);
     outcomeActions.replaceChildren(...endings);
