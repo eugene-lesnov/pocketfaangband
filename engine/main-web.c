@@ -1771,10 +1771,11 @@ static struct monster *obvious_map_monster(struct loc grid)
     return mon && monster_is_obvious(mon) ? mon : NULL;
 }
 
-bool web_can_repeat_hit(struct command *cmd, int hit_dir)
+bool web_can_repeat_hit(struct command *cmd)
 {
     int dir;
-    if (cmd_get_arg_direction(cmd, "direction", &dir) != CMD_OK || dir != hit_dir ||
+    if (cmd_get_arg_direction(cmd, "direction", &dir) != CMD_OK || dir != cmd->hit_dir ||
+            player->timed[TMD_COMMAND] ||
             player->timed[TMD_CONFUSED] || player->timed[TMD_IMAGE]) return false;
     struct loc grid = loc_sum(player->grid, ddgrid[dir]);
     return square_in_bounds(cave, grid) && obvious_map_monster(grid);
@@ -2218,6 +2219,7 @@ bool web_act_on_map_cell(int x, int y, int action)
         if (!armour || !get_item_allow(armour, key, command, false)) return false;
     }
     if (!queue_map_command(command, grid)) return false;
+    if (action == MAP_ATTACK) cmd_set_arg_choice(cmdq_peek(), "attack only", 1);
     if (armour) cmd_set_arg_item(cmdq_peek(), "item", armour);
     if (action == MAP_SET_TRAP || action == MAP_IMPROVE_TRAP)
         cmd_set_arg_choice(cmdq_peek(), "improve trap", action == MAP_IMPROVE_TRAP);
