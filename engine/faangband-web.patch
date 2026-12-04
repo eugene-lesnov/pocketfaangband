@@ -1771,7 +1771,7 @@ index a82fd38..8685fae 100644
  		}
  
 diff --git a/src/mon-blows.c b/src/mon-blows.c
-index a783531..bb655d3 100644
+index a783531..1c5413b 100644
 --- a/src/mon-blows.c
 +++ b/src/mon-blows.c
 @@ -40,6 +40,9 @@
@@ -1784,7 +1784,7 @@ index a783531..bb655d3 100644
  
  /**
   * ------------------------------------------------------------------------
-@@ -211,7 +214,12 @@ static void display_blow_message_vs_player(const struct blow_method *method,
+@@ -211,7 +214,13 @@ static void display_blow_message_vs_player(const struct blow_method *method,
  		string_free(act);
  	} else if (damage > 0 && OPT(p, show_damage)) {
  		msgt(method->msgt, "You take %d damage.", damage);
@@ -1792,6 +1792,7 @@ index a783531..bb655d3 100644
 +		return;
  	}
 +#ifdef __EMSCRIPTEN__
++	if (damage > 0 && web_has_pending_messages()) web_mark_incoming_hit();
 +	web_mark_explore_stop_message();
 +#endif
  }
@@ -7309,10 +7310,10 @@ index 516b0d7..9c8dc55 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..7724acf 100644
+index 1182f0e..42b3f8f 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,165 @@
+@@ -24,6 +24,166 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7349,6 +7350,7 @@ index 1182f0e..7724acf 100644
 +void web_explore_stopped(void);
 +void web_mark_next_explore_stop_message(void);
 +void web_mark_explore_stop_message(void);
++void web_mark_incoming_hit(void);
 +void web_add_journal_message(const char *message);
 +bool web_confirm_cast(const char *warning, const char *prompt);
 +cmd_code web_set_direction_command(cmd_code code);
@@ -7478,7 +7480,7 @@ index 1182f0e..7724acf 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +226,10 @@ struct command_list
+@@ -67,6 +227,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7489,7 +7491,7 @@ index 1182f0e..7724acf 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +267,7 @@ ui_event inkey_m(void);
+@@ -104,6 +268,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7497,7 +7499,7 @@ index 1182f0e..7724acf 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +278,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +279,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
