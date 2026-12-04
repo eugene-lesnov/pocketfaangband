@@ -1379,7 +1379,7 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     const showPlayActions = mapCommandsAvailable && !showKeyboard;
     const inspectingCell = showPlayActions && !!context.mapCell?.actions;
     const travelling = exploring || walkingToExit;
-    const focusStop = travelling && (document.activeElement === exploreAction ||
+    const focusStop = travelling && (exploreControls.contains(document.activeElement) ||
         mapCellActions.contains(document.activeElement));
     vitals.disabled = disabled || !(command || context.character);
     stopAction.hidden = !stopVisible;
@@ -1406,9 +1406,7 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     heroActions.setAttribute("aria-expanded", String(playerMenu && !routeMenu));
     exploreAction.setAttribute("aria-expanded", String(routeMenu));
     routeMenuToggle.setAttribute("aria-expanded", String(routeMenu));
-    routeMenuToggle.textContent = routeMenu ? "▾" : "▴";
-    closeMapCellActions.hidden = playerMenu && !mapDirectionAction &&
-        (!routeMenu || !!mapActionButtons.querySelector("button"));
+    closeMapCellActions.hidden = playerMenu && !mapDirectionAction;
     mapActionFooter.hidden = routeMenu && closeMapCellActions.hidden;
     setActions(mapCellActions, inspectingCell, disabled);
     mapCellActions.classList.toggle("choosing-direction", !!mapDirectionAction);
@@ -2428,7 +2426,8 @@ function handleWorkerMessage({ data }) {
             else if (mode === "command" && wasChoosing) activeView.viewport.focus({ preventScroll: true });
             if (!mapCellActions.hidden) {
                 mapActionButtons.scrollTop = 0;
-                mapCellActions.querySelector("button:enabled:not([hidden])")?.focus({ preventScroll: true });
+                const item = mapCellActions.querySelector("button:enabled:not([hidden]), .route-heading[tabindex]");
+                item?.focus({ preventScroll: true });
             }
             if (mode === "command" && world && !graphicsRestored) {
                 graphicsRestored = true;
@@ -2876,6 +2875,9 @@ exploreAction.addEventListener("pointerup", (event) => {
     clearExploreHold();
     if (!exploreAction.contains(document.elementFromPoint(event.clientX, event.clientY))) buttonPress = undefined;
 });
+exploreAction.addEventListener("mousedown", (event) => {
+    if (routeMenuTrigger === exploreAction && !buttonPress) event.preventDefault();
+});
 exploreAction.addEventListener("lostpointercapture", () => {
     if (exploreHoldTimer !== undefined) {
         clearExploreHold();
@@ -2892,6 +2894,10 @@ main.addEventListener("click", (event) => {
     if (!button || button.matches(":disabled, [aria-disabled=true]") || (event.detail !== 0 &&
         (buttonPress?.button !== button || buttonPress.request !== request))) return;
 
+    if (button === exploreAction && routeMenuTrigger && !mapCellActions.hidden) {
+        dismissMapActions();
+        return;
+    }
     if (mode === "help" && button === confirmKey) {
         backFromHelp();
         return;
@@ -2996,13 +3002,11 @@ function makeCombatButtons({ quickActions, roguelike }, mapAttacks) {
     if (quickActions.cast) commands.push(spellCommands.cast);
     if (quickActions.throw) commands.push(throwCommand);
     if (!commands.length && !mapAttacks.length) commands.push(spellCommands.look);
-    const buttons = commands.map((command) => {
+    return commands.map((command) => {
         const button = makeKey(commandKey(command, roguelike), command[3], command[1]);
         setKeyHint(button);
         return button;
     }).concat(mapAttacks);
-    for (const button of buttons) button.classList.add("combat-action");
-    return buttons;
 }
 
 function exitRouteForKey(actions, key) {
@@ -3011,7 +3015,7 @@ function exitRouteForKey(actions, key) {
 }
 
 function renderMapActions(state) {
-    const { actions, here } = context.mapCell;
+    const { actions, here, onExit } = context.mapCell;
     const buttons = [];
     const mapAttacks = [];
     const footer = [];
@@ -3039,7 +3043,12 @@ function renderMapActions(state) {
     if (routes.length || routeMenuTrigger) {
         const heading = document.createElement("p");
         heading.className = "route-heading";
-        heading.textContent = routes.length ? "Walk to nearest" : "No known staircases or paths to walk to.";
+        if (routes.length) {
+            heading.textContent = "Walk to nearest";
+        } else {
+            heading.textContent = onExit ? "No other known staircases or paths." : "No known staircases or paths to walk to.";
+            heading.tabIndex = -1;
+        }
         buttons.push(heading, ...routes);
     }
     const attacks = here && !routeMenuTrigger && state?.quickActions && !state.quickActions.commanding ?
@@ -3062,8 +3071,7 @@ function chooseMapDirection(direction) {
 function dismissMapActions() {
     const code = mapDirectionAction?.code;
     const returnFocus = mapDirectionAction ? mapActionButtons.querySelector(`[data-value="${code}"]`) :
-        routeMenuTrigger ? (routeMenuTrigger.offsetWidth ? routeMenuTrigger : exploreAction) :
-        context.mapCell?.here ? heroActions : views.map.viewport;
+        routeMenuTrigger ?? (context.mapCell?.here ? heroActions : views.map.viewport);
     routeMenuTrigger = undefined;
     if (mapDirectionAction) mapDirectionAction = undefined;
     else context = { ...context, mapCell: undefined };
@@ -3178,7 +3186,7 @@ for (const button of document.querySelectorAll(
 )) {
     if (!aimTargetSwitch.contains(button)) setKeyHint(button);
 }
-exploreAction.setAttribute("aria-description", "Shortcut: p. Hold or press Arrow Up to choose a staircase or path.");
+exploreAction.setAttribute("aria-description", `Shortcut: p. ${exploreAction.title}`);
 for (const button of directionButtons) {
     const direction = mapDirections.findIndex((entry) => entry?.key === button.dataset.key);
     setKeyHint(button, String(direction));
@@ -3823,13 +3831,9 @@ mapKeyboardToggle.addEventListener("click", toggleKeyboard);
 
 function showPlayerActions(trigger) {
     if (mode !== "command" || request === undefined || !context.worldView || !world ||
-        !messagePause.hidden || exploreControls.disabled) return;
+        !messagePause.hidden || trigger.matches(":disabled")) return;
     const routes = trigger !== heroActions;
     if (!mapCellActions.hidden && context.mapCell.here && routes === !!routeMenuTrigger) {
-        if (trigger === exploreAction) {
-            mapCellActions.querySelector("button:enabled:not([hidden])")?.focus({ preventScroll: true });
-            return;
-        }
         mapDirectionAction = undefined;
         dismissMapActions();
         return;
@@ -3839,13 +3843,15 @@ function showPlayerActions(trigger) {
 }
 
 routeMenuToggle.addEventListener("click", () => showPlayerActions(routeMenuToggle));
-exploreAction.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowUp" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+for (const button of [heroActions, exploreAction, routeMenuToggle]) {
+    button.addEventListener("keydown", (event) => {
+        if (mode !== "command" || event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey ||
+            button.getAttribute("aria-expanded") === "true") return;
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) showPlayerActions(exploreAction);
-    }
-});
+        if (!event.repeat) showPlayerActions(button);
+    });
+}
 heroActions.addEventListener("click", () => {
     if (isTargeting()) {
         rangeActionsCollapsed = !rangeActionsCollapsed;
@@ -4319,13 +4325,14 @@ document.addEventListener("keydown", (event) => {
         }
     }
     const navigationMenu = !mapLists.hidden ? mapLists :
-        routeMenuTrigger && !mapCellActions.hidden ? mapCellActions : undefined;
+        !mapCellActions.hidden && context.mapCell?.here && !mapDirectionAction ? mapCellActions : undefined;
     if (navigationMenu && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         const buttons = [...navigationMenu.querySelectorAll("button:enabled:not([hidden])")];
         const index = buttons.indexOf(document.activeElement);
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        buttons[(index + step + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+        const next = event.key === "ArrowDown" ? buttons[index + 1] ?? buttons[0] :
+            buttons[index - 1] ?? buttons.at(-1);
+        next?.focus();
         return;
     }
     if (mapDirectionAction && event.key !== "Tab") {
