@@ -737,7 +737,7 @@ index 626df6b..5e4a083 100644
  			if (!t_mon) {
  				msg("No target monster selected!");
 diff --git a/src/cmd-core.c b/src/cmd-core.c
-index 19c9629..f06ec3c 100644
+index 19c9629..d67e7f5 100644
 --- a/src/cmd-core.c
 +++ b/src/cmd-core.c
 @@ -35,6 +35,9 @@
@@ -760,7 +760,7 @@ index 19c9629..f06ec3c 100644
  	{ CMD_WIZ_QUERY_SQUARE_FLAG, "query square flag", do_cmd_wiz_query_square_flag, false, false, 0 },
  	{ CMD_WIZ_QUIT_NO_SAVE, "quit without saving", do_cmd_wiz_quit_no_save, false, false, 0 },
  	{ CMD_WIZ_RECALL_MONSTER, "recall monster", do_cmd_wiz_recall_monster, false, false, 0 },
-@@ -263,6 +268,24 @@ static struct command last_command = {
+@@ -263,6 +268,25 @@ static struct command last_command = {
  static bool repeat_prev_allowed = false;
  static bool repeating = false;
  
@@ -771,7 +771,8 @@ index 19c9629..f06ec3c 100644
 +{
 +	if (!repeat_prev_allowed) return NULL;
 +	const struct command *cmd = last_command_idx >= 0 ? &cmd_queue[last_command_idx] : &last_command;
-+	if (cmd->code == CMD_GO_UP || cmd->code == CMD_GO_DOWN || cmd->code == CMD_EXPLORE) return NULL;
++	if (cmd->code == CMD_GO_UP || cmd->code == CMD_GO_DOWN || cmd->code == CMD_EXPLORE ||
++			cmd->code == CMD_NAVIGATE_UP || cmd->code == CMD_NAVIGATE_DOWN) return NULL;
 +	return cmd->code == CMD_WALK && repeat_walk_attacked ? "hit" : cmd_verb(cmd->code);
 +}
 +
@@ -785,7 +786,7 @@ index 19c9629..f06ec3c 100644
  
  struct command *cmdq_peek(void)
  {
-@@ -419,6 +442,9 @@ bool cmdq_pop(cmd_context c)
+@@ -419,6 +443,9 @@ bool cmdq_pop(cmd_context c)
  	/* Now process it */
  	if (!cmd->background_command) {
  		last_command_idx = prev_cmd_idx(cmd_tail);
@@ -795,7 +796,7 @@ index 19c9629..f06ec3c 100644
  	}
  	process_command(c, cmd);
  	return true;
-@@ -849,14 +875,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
+@@ -849,14 +876,21 @@ int cmd_get_string(struct command *cmd, const char *arg, const char **str,
  		return CMD_OK;
  
  	/* Introduce */
@@ -818,7 +819,7 @@ index 19c9629..f06ec3c 100644
  		cmd_set_arg_string(cmd, arg, tmp);
  		if (cmd_get_arg_string(cmd, arg, str) == CMD_OK)
  			return CMD_OK;
-@@ -907,7 +940,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
+@@ -907,7 +941,14 @@ int cmd_get_direction(struct command *cmd, const char *arg, int *dir,
  	}
  
  	/* We need to do extra work */
@@ -834,7 +835,7 @@ index 19c9629..f06ec3c 100644
  		cmd_set_arg_direction(cmd, arg, *dir);
  		return CMD_OK;
  	}
-@@ -963,7 +1003,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
+@@ -963,7 +1004,18 @@ int cmd_get_target(struct command *cmd, const char *arg, int *target)
  			return CMD_OK;
  	}
  
@@ -854,7 +855,7 @@ index 19c9629..f06ec3c 100644
  		cmd_set_arg_target(cmd, arg, *target);
  		return CMD_OK;
  	}
-@@ -1119,7 +1170,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
+@@ -1119,7 +1171,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
  	if (cmd_get_arg_number(cmd, arg, amt) == CMD_OK)
  		return CMD_OK;
  

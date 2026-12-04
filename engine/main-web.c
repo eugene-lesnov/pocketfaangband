@@ -52,6 +52,7 @@
 #include "z-file.h"
 #include "z-type.h"
 #include <emscripten.h>
+#include <limits.h>
 
 enum { TRAVEL_STEP_DELAY_MS = 40, EXPLORE_SHORT_DELAY_MS = 10 };
 
@@ -1690,10 +1691,13 @@ enum web_map_action {
     MAP_OPEN, MAP_CLOSE, MAP_DISARM, MAP_TUNNEL, MAP_OPEN_CHEST, MAP_DISARM_CHEST,
     MAP_STUDY, MAP_LEARN_SPECIALTY, MAP_REST, MAP_JUMP, MAP_WALK, MAP_ATTACK, MAP_STEAL, MAP_FIRE, MAP_CAST,
     MAP_THROW, MAP_DETAILS, MAP_INSPECT, MAP_FLOOR, MAP_SET_TRAP, MAP_IMPROVE_TRAP,
-    MAP_CHANGE_SHAPE, MAP_MOVE_HOUSE, MAP_USE, MAP_LOCK, MAP_BREATHE, MAP_ACTION_COUNT
+    MAP_CHANGE_SHAPE, MAP_MOVE_HOUSE, MAP_USE, MAP_LOCK, MAP_BREATHE, MAP_CELL_ACTION_COUNT,
+    MAP_NAVIGATE_UP = MAP_CELL_ACTION_COUNT, MAP_NAVIGATE_DOWN
 };
 
-static const char *const map_action_labels[MAP_ACTION_COUNT] = {
+_Static_assert(MAP_CELL_ACTION_COUNT <= sizeof(unsigned) * CHAR_BIT, "Cell actions must fit in the action mask");
+
+static const char *const map_action_labels[MAP_CELL_ACTION_COUNT] = {
     [MAP_EAT] = "Eat", [MAP_REFILL] = "Refill", [MAP_EQUIP_LIGHT] = "Equip light source",
     [MAP_PICKUP] = "Pick up", [MAP_GO_UP] = "Go up staircase",
     [MAP_GO_DOWN] = "Go down staircase",
@@ -1709,7 +1713,7 @@ static const char *const map_action_labels[MAP_ACTION_COUNT] = {
     [MAP_USE] = "Use Item On", [MAP_LOCK] = "Lock", [MAP_BREATHE] = "Breathe",
 };
 
-static const cmd_code map_action_commands[MAP_ACTION_COUNT] = {
+static const cmd_code map_action_commands[MAP_CELL_ACTION_COUNT] = {
     [MAP_EAT] = CMD_EAT, [MAP_REFILL] = CMD_REFILL, [MAP_EQUIP_LIGHT] = CMD_WIELD,
     [MAP_PICKUP] = CMD_PICKUP, [MAP_GO_UP] = CMD_GO_UP, [MAP_GO_DOWN] = CMD_GO_DOWN,
     [MAP_OPEN] = CMD_OPEN,
@@ -1905,6 +1909,34 @@ EM_JS(void, set_map_route_available, (bool available), {
     Module['inputContext'].mapCell.canRoute = !!available;
 });
 
+EM_JS(void, add_exit_route, (int code, const char *label, int key), {
+    Module['inputContext'].mapCell.actions.push({ code, label: UTF8ToString(label), key, exitRoute: true });
+});
+
+static void describe_exit_routes(struct chunk *known, struct loc here)
+{
+    enum { STAIR = 1, PATH = 2 };
+    static const char *const up_labels[] = {
+        [STAIR] = "Up staircase", [PATH] = "Path to less danger",
+        [STAIR | PATH] = "Up staircase or path to less danger"
+    };
+    static const char *const down_labels[] = {
+        [STAIR] = "Down staircase", [PATH] = "Path to greater danger",
+        [STAIR | PATH] = "Down staircase or path to greater danger"
+    };
+    unsigned up = 0, down = 0;
+    for (int y = 0; y < known->height; y++) {
+        for (int x = 0; x < known->width; x++) {
+            struct loc grid = loc(x, y);
+            if (loc_eq(grid, here) || !square_isknown(known, grid)) continue;
+            if (square_isupstairs(known, grid)) up |= square_ispath(known, grid) ? PATH : STAIR;
+            else if (square_isdownstairs(known, grid)) down |= square_ispath(known, grid) ? PATH : STAIR;
+        }
+    }
+    if (up) add_exit_route(MAP_NAVIGATE_UP, up_labels[up], '<');
+    if (down) add_exit_route(MAP_NAVIGATE_DOWN, down_labels[down], '>');
+}
+
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
         const char *key_sequence, const char *detail, bool combat), {
     const actions = Module['inputContext'].mapCell.actions;
@@ -1925,7 +1957,7 @@ EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *
 static void describe_map_actions(int x, int y, int direction, unsigned enabled)
 {
     int keymap = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
-    for (int code = 0; code < MAP_ACTION_COUNT; code++) {
+    for (int code = 0; code < MAP_CELL_ACTION_COUNT; code++) {
         if (!(enabled & (1U << code))) continue;
         cmd_code command = map_action_commands[code];
         int key = code == MAP_REST ? 'R' : command != CMD_NULL ? cmd_lookup_key(command, keymap) : 0;
@@ -1987,6 +2019,7 @@ static void describe_map_cell(int x, int y, struct loc grid, bool menu, unsigned
     unsigned untargeted = actions & ~nearby[DIR_TARGET].actions;
     describe_map_actions(x, y, 0, untargeted);
     if (here) {
+        if (!player->timed[TMD_COMMAND]) describe_exit_routes(player->cave, grid);
         for (int dir = DIR_SW; dir <= DIR_NE; dir++) {
             const struct map_action_cell *cell = &nearby[dir];
             unsigned targeted = cell->actions & ~untargeted;
@@ -2004,10 +2037,11 @@ static bool queue_map_command(cmd_code command, struct loc grid)
         cmd_set_arg_direction(cmdq_peek(), "direction", motion_dir(player->grid, grid));
     } else if (command == CMD_PATHFIND) {
         cmd_set_arg_point(cmdq_peek(), "point", grid);
-        pace_map_route = true;
     } else if (command == CMD_FIRE || command == CMD_CAST || command == CMD_THROW || command == CMD_USE) {
         cmd_set_arg_point(cmdq_peek(), "map target", grid);
     }
+    if (command == CMD_PATHFIND || command == CMD_NAVIGATE_UP || command == CMD_NAVIGATE_DOWN)
+        pace_map_route = true;
     return true;
 }
 
@@ -2091,7 +2125,14 @@ void web_show_floor_object(struct object *obj, struct loc grid)
 bool web_act_on_map_cell(int x, int y, int action)
 {
     struct loc grid = web_map_grid(x, y);
-    if (!square_in_bounds(cave, grid) || action < 0 || action >= MAP_ACTION_COUNT) return false;
+    if (!square_in_bounds(cave, grid)) return false;
+    if (action == MAP_NAVIGATE_UP || action == MAP_NAVIGATE_DOWN) {
+        if (!loc_eq(grid, player->grid) || player->timed[TMD_COMMAND]) return false;
+        bool down = action == MAP_NAVIGATE_DOWN;
+        return key_confirm_command(down ? '>' : '<') &&
+            queue_map_command(down ? CMD_NAVIGATE_DOWN : CMD_NAVIGATE_UP, grid);
+    }
+    if (action < 0 || action >= MAP_CELL_ACTION_COUNT) return false;
     struct monster *mon = obvious_map_monster(grid);
     struct object *objects[z_info->floor_size];
     int count = scan_distant_floor(objects, N_ELEMENTS(objects), player, grid);
