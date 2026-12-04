@@ -6,7 +6,7 @@ The game runs in your browser. Play in portrait with touch controls and choose b
 
 <p>
   <a href="screenshots/hello.png"><img src="screenshots/hello.png" width="280" alt="Welcome screen in the dark Atlas theme. Morgoth’s crown and two glowing Silmarils rise above the three peaks of Thangorodrim, with the gates of Angband below."></a>
-  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Elenor, a level 5 High-Elf Ranger, hits a hill giant with an arrow in Sirion Vale 28. A diagonal divides the same ASCII map and touch controls between the dark and light Atlas themes."></a>
+  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Eluil, a level 47 Dwarf Mage, casts Mana Storm at Glaurung, Father of the Dragons, in Nargothrond 55. A diagonal splits the ASCII map and touch controls between the dark and light Atlas themes."></a>
 </p>
 
 ## Play on GitHub Pages
