@@ -1918,7 +1918,12 @@ EM_JS(void, add_exit_route, (int code, const char *label, int key), {
     Module['inputContext'].mapCell.actions.push({ code, label: UTF8ToString(label), key, exitRoute: true });
 });
 
-static void describe_exit_routes(struct chunk *known, struct loc here)
+struct exit_routes {
+    const char *up;
+    const char *down;
+};
+
+static struct exit_routes known_exit_routes(struct chunk *known, struct loc here)
 {
     enum { STAIR = 1, PATH = 2 };
     static const char *const up_labels[] = {
@@ -1938,8 +1943,15 @@ static void describe_exit_routes(struct chunk *known, struct loc here)
             else if (square_isdownstairs(known, grid)) down |= square_ispath(known, grid) ? PATH : STAIR;
         }
     }
-    if (up) add_exit_route(MAP_NAVIGATE_UP, up_labels[up], '<');
-    if (down) add_exit_route(MAP_NAVIGATE_DOWN, down_labels[down], '>');
+    return (struct exit_routes){ up_labels[up], down_labels[down] };
+}
+
+void web_report_blocked_exit(bool up)
+{
+    struct exit_routes routes = known_exit_routes(player->cave, player->grid);
+    const char *route = up ? routes.up : routes.down;
+    if (route) msg("Cannot follow \"%s\" while a monster is in view.", route);
+    else msg("Cannot walk to an exit while a monster is in view.");
 }
 
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
@@ -2025,7 +2037,11 @@ static void describe_map_cell(int x, int y, struct loc grid, bool menu, unsigned
     unsigned untargeted = actions & ~nearby[DIR_TARGET].actions;
     describe_map_actions(x, y, 0, untargeted);
     if (here) {
-        if (!player->timed[TMD_COMMAND]) describe_exit_routes(player->cave, grid);
+        if (!player->timed[TMD_COMMAND]) {
+            struct exit_routes routes = known_exit_routes(player->cave, grid);
+            if (routes.up) add_exit_route(MAP_NAVIGATE_UP, routes.up, '<');
+            if (routes.down) add_exit_route(MAP_NAVIGATE_DOWN, routes.down, '>');
+        }
         for (int dir = DIR_SW; dir <= DIR_NE; dir++) {
             const struct map_action_cell *cell = &nearby[dir];
             unsigned targeted = cell->actions & ~untargeted;

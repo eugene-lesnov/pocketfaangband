@@ -335,7 +335,7 @@ index d09e0ed..6840abe 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..5e4a083 100644
+index 626df6b..8fbc958 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -517,7 +517,31 @@ index 626df6b..5e4a083 100644
  			}
  		}
  
-@@ -1724,54 +1774,129 @@ void do_cmd_navigate_up(struct command *cmd)
+@@ -1658,7 +1708,11 @@ void do_cmd_navigate_down(struct command *cmd)
+ 
+ 	/* Screen for visible monsters */
+ 	if (player_has_monster_in_view(player)) {
++#ifdef __EMSCRIPTEN__
++		web_report_blocked_exit(false);
++#else
+ 		msg("Something is here.");
++#endif
+ 		return;
+ 	}
+ 
+@@ -1704,7 +1758,11 @@ void do_cmd_navigate_up(struct command *cmd)
+ 
+ 	/* Screen for visible monsters */
+ 	if (player_has_monster_in_view(player)) {
++#ifdef __EMSCRIPTEN__
++		web_report_blocked_exit(true);
++#else
+ 		msg("Something is here.");
++#endif
+ 		return;
+ 	}
+ 
+@@ -1724,54 +1782,129 @@ void do_cmd_navigate_up(struct command *cmd)
  	msg("No known path to upstairs.");
  }
  
@@ -673,7 +697,7 @@ index 626df6b..5e4a083 100644
  }
  
  
-@@ -1825,12 +1950,11 @@ void do_cmd_hold(struct command *cmd)
+@@ -1825,12 +1958,11 @@ void do_cmd_hold(struct command *cmd)
  			return;
  		}
  		disturb(player);
@@ -691,7 +715,7 @@ index 626df6b..5e4a083 100644
  
  		/* Turn will be taken exiting the shop */
  		player->upkeep->energy_use = 0;
-@@ -1868,8 +1992,6 @@ void do_cmd_rest(struct command *cmd)
+@@ -1868,8 +2000,6 @@ void do_cmd_rest(struct command *cmd)
  
  	/* Do some upkeep on the first turn of rest */
  	if (!player_is_resting(player)) {
@@ -700,7 +724,7 @@ index 626df6b..5e4a083 100644
  		/* If a number of turns was entered, remember it */
  		if (n > 1)
  			player_set_resting_repeat_count(player, n);
-@@ -1878,17 +2000,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1878,17 +2008,9 @@ void do_cmd_rest(struct command *cmd)
  			n = player_get_resting_repeat_count(player);
  	}
  
@@ -719,7 +743,7 @@ index 626df6b..5e4a083 100644
  	/* Prepare to continue, or cancel and clean up */
  	if (player_resting_count(player) > 0) {
  		cmdq_push(CMD_REST);
-@@ -2033,6 +2147,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2033,6 +2155,7 @@ void do_cmd_mon_command(struct command *cmd)
  	struct monster_lore *lore = NULL;
  	char m_name[80];
  
@@ -727,7 +751,7 @@ index 626df6b..5e4a083 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2056,7 +2171,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2056,7 +2179,7 @@ void do_cmd_mon_command(struct command *cmd)
  
  			/* Choose a target monster */
  			target_set_monster(NULL);
@@ -7233,10 +7257,10 @@ index 516b0d7..e4f8757 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..1212da6 100644
+index 1182f0e..f1c23a1 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,161 @@
+@@ -24,6 +24,162 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7297,6 +7321,7 @@ index 1182f0e..1212da6 100644
 +enum web_map_gesture { WEB_MAP_TAP, WEB_MAP_HOLD, WEB_MAP_REPEAT, WEB_MAP_INSPECT,
 +	WEB_MAP_MOUSE_TAP, WEB_MAP_MOUSE_REPEAT };
 +bool web_map_cell(int x, int y, int gesture);
++void web_report_blocked_exit(bool up);
 +bool web_act_on_map_cell(int x, int y, int action);
 +void web_inspect_floor(struct player *p, struct object **items, int count, struct loc grid);
 +void web_show_floor_object(struct object *obj, struct loc grid);
@@ -7398,7 +7423,7 @@ index 1182f0e..1212da6 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +222,10 @@ struct command_list
+@@ -67,6 +223,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7409,7 +7434,7 @@ index 1182f0e..1212da6 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +263,7 @@ ui_event inkey_m(void);
+@@ -104,6 +264,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7417,7 +7442,7 @@ index 1182f0e..1212da6 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +274,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +275,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
