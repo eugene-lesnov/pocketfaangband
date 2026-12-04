@@ -75,7 +75,7 @@ self.addEventListener("message", ({ data }) => {
     } else if (data.type === "quick-action") {
         if (waiting?.mode !== "command" || data.request !== waiting.request ||
             !Number.isInteger(data.code) || data.code < 0 || data.code >= 128 ||
-            !"123456789dmrA".includes(String.fromCharCode(data.code))) return;
+            !"123456789dmr".includes(String.fromCharCode(data.code))) return;
     } else if (data.type === "run-direction") {
         if (waiting?.mode !== "command" || data.request !== waiting.request ||
             !Number.isInteger(data.code) || data.code < 1 || data.code > 9 || data.code === 5) return;

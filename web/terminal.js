@@ -105,7 +105,6 @@ const quickActionKeys = document.querySelector("#quick-actions");
 const heroActions = document.querySelector("#hero-actions");
 const useAction = document.querySelector("#use-action");
 const monsterCommands = document.querySelector("#monster-commands");
-const combatAction = document.querySelector("#combat-action");
 const repeatAction = document.querySelector("#repeat-action");
 const repeatCommandName = document.querySelector("#repeat-command");
 const movementMode = document.querySelector("#movement-mode");
@@ -303,7 +302,6 @@ const spellCommands = {
     study: ["G", "Gain new spells"],
     cast: ["m", "Cast a spell", null, "Cast"],
 };
-const breathCommand = ["A", "Breathe with dragon scale mail", null, "Breathe"];
 const monsterCommandsList = [["d", "Drop an item", null, "Drop"], ["m", "Cast a monster spell", null, "Magic"],
     ["r", "Release the monster", null, "Release"]];
 const fireCommand = ["f", "Fire your missile weapon", "t", "Fire"];
@@ -1386,7 +1384,6 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     const heroMenu = inspectingCell && context.mapCell.here && !commanding;
     setActions(quickActionKeys, showQuickActions, disabled || exploring);
     setActions(heroActions, showQuickActions, disabled || exploring || !context.worldView);
-    setActions(combatAction, heroMenu && !mapDirectionAction, disabled);
     setActions(repeatAction, showQuickActions, disabled || exploring || !repeatName);
     setActions(monsterCommands, showPlayActions && commanding, disabled);
     setActions(exploreAction, showPlayActions && !commanding, disabled);
@@ -2332,7 +2329,7 @@ function handleWorkerMessage({ data }) {
             } else if (mode === "text") {
                 renderTextEntry();
             }
-            if (context.mapCell?.actions) renderMapActions();
+            if (context.mapCell?.actions) renderMapActions(data.world);
             if (closingKnowledgeSearch) {
                 knowledgeSearch.value = "";
                 knowledgeLimits.clear();
@@ -2867,7 +2864,7 @@ main.addEventListener("click", (event) => {
         { type: button.dataset.input, code: Number(button.dataset.value) } :
         { type: "key", code: controlled ? key.charCodeAt(0) & 31 : keyCode(key) };
     if (input.type === "key" && mode === "command" &&
-            (playKeys.contains(button) || padActions.contains(button) || button === combatAction ||
+            (playKeys.contains(button) || padActions.contains(button) || mapActionFooter.contains(button) ||
                 actionsScreen.contains(button) || mapLists.contains(button))) {
         input.command = true;
     }
@@ -2937,11 +2934,27 @@ function makeInput(type, code, label) {
     return button;
 }
 
-function renderMapActions() {
+function makeCombatButtons({ quickActions, roguelike }, mapAttacks) {
+    const commands = [];
+    if (quickActions.fire) commands.push(fireCommand);
+    if (quickActions.cast) commands.push(spellCommands.cast);
+    if (quickActions.throw) commands.push(throwCommand);
+    if (!commands.length && !mapAttacks.length) commands.push(spellCommands.look);
+    const buttons = commands.map((command) => {
+        const button = makeKey(commandKey(command, roguelike), command[3], command[1]);
+        setKeyHint(button);
+        return button;
+    }).concat(mapAttacks);
+    for (const button of buttons) button.classList.add("combat-action");
+    return buttons;
+}
+
+function renderMapActions(state) {
     const { actions, here } = context.mapCell;
     const buttons = [];
-    const footer = [closeMapCellActions, combatAction];
-    for (const { code, label, key, keySequence, targets, detail } of [...actions].sort((a, b) => a.code - b.code)) {
+    const mapAttacks = [];
+    const footer = [];
+    for (const { code, label, key, keySequence, targets, detail, combat } of [...actions].sort((a, b) => a.code - b.code)) {
         const direction = targets?.length === 1 ? mapDirections[targets[0].direction] : undefined;
         const button = makeInput("map-action", code, direction?.arrow ? `${label} ${direction.arrow}` : label);
         if (direction) button.setAttribute("aria-label", `${label}, ${direction.name}`);
@@ -2952,12 +2965,14 @@ function renderMapActions() {
             button.append(hint);
             button.setAttribute("aria-description", detail);
         }
-        if (here && key === keyCode(restCommand[0])) footer.push(button);
+        if (here && combat) mapAttacks.push(button);
+        else if (here && key === keyCode(restCommand[0])) footer.push(button);
         else buttons.push(button);
     }
+    const attacks = here && state?.quickActions && !state.quickActions.commanding ? makeCombatButtons(state, mapAttacks) : [];
     mapCellActions.setAttribute("aria-label", here ? "Actions" : "Cell actions");
     mapActionButtons.replaceChildren(...buttons);
-    mapActionFooter.replaceChildren(...footer);
+    mapActionFooter.replaceChildren(closeMapCellActions, ...attacks, ...footer);
     if (here && actions.some((action) => action.targets)) centerPending = true;
 }
 
@@ -3108,29 +3123,10 @@ monsterCommands.replaceChildren(...monsterCommandsList.map(([key, label, , capti
 }));
 
 function renderQuickActions({ roguelike, quickActions }) {
-    let combat = spellCommands.look;
-    if (quickActions.breath) combat = breathCommand;
-    else if (quickActions.cast) combat = spellCommands.cast;
-    else if (quickActions.fire) combat = fireCommand;
-    else if (quickActions.throw) combat = throwCommand;
-    const key = commandKey(combat, roguelike);
-    if (quickActions.breath) {
-        delete combatAction.dataset.key;
-        combatAction.dataset.input = "quick-action";
-        combatAction.dataset.value = keyCode(key);
-    } else {
-        delete combatAction.dataset.input;
-        delete combatAction.dataset.value;
-        combatAction.dataset.key = key;
-    }
-    combatAction.setAttribute("aria-label", combat[1]);
-    const label = combatAction.firstChild;
-    if (label.data !== combat[3]) label.data = combat[3];
     const useKey = commandKey(useCommand, roguelike);
     updateKeyButton(useAction, useCommand[3], useKey);
     useAction.setAttribute("aria-keyshortcuts", useKey);
     repeatAction.dataset.key = commandKey(repeatCommand, roguelike);
-    setKeyHint(combatAction, key);
     repeatName = quickActions.repeat;
     repeatCommandName.hidden = !repeatName;
     repeatCommandName.textContent = repeatName;

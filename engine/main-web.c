@@ -1215,10 +1215,10 @@ EM_JS(void, send_frame, (int map, int width, int height, const wchar_t *chars,
     Module['sendFrame'](frame);
 });
 
-EM_JS(void, send_quick_actions, (bool cast, bool fire, bool can_throw, bool breath, bool commanding,
+EM_JS(void, send_quick_actions, (bool cast, bool fire, bool can_throw, bool commanding,
         bool can_steal, bool can_reshape, bool can_move_house, const char *repeat), {
     Module['worldQuickActions'] = {
-        cast: !!cast, fire: !!fire, throw: !!can_throw, breath: !!breath, commanding: !!commanding,
+        cast: !!cast, fire: !!fire, throw: !!can_throw, commanding: !!commanding,
         canSteal: !!can_steal, canReshape: !!can_reshape, canMoveHouse: !!can_move_house,
         repeat: repeat ? UTF8ToString(repeat) : "",
     };
@@ -1289,8 +1289,7 @@ static bool can_move_house(void)
 
 static void publish_quick_actions(void)
 {
-    const struct object *armour = dragon_breath_armour();
-    send_quick_actions(can_cast_at_target(), can_fire_at_target(), can_throw_at_target(), armour && obj_can_activate(armour),
+    send_quick_actions(can_cast_at_target(), can_fire_at_target(), can_throw_at_target(),
         player->timed[TMD_COMMAND] != 0, player_has(player, PF_STEAL), can_change_shape(), can_move_house(),
         web_repeat_label());
 }
@@ -1907,11 +1906,12 @@ EM_JS(void, set_map_route_available, (bool available), {
 });
 
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
-        const char *key_sequence, const char *detail), {
+        const char *key_sequence, const char *detail, bool combat), {
     const actions = Module['inputContext'].mapCell.actions;
     let action = actions.find((entry) => entry.code === code);
     if (!action) {
         action = { code, label: UTF8ToString(label), key };
+        if (combat) action.combat = true;
         if (detail) action.detail = UTF8ToString(detail);
         if (key_sequence) action.keySequence = UTF8ToString(key_sequence);
         actions.push(action);
@@ -1944,7 +1944,7 @@ static void describe_map_actions(int x, int y, int direction, unsigned enabled)
             "Unlight increases spell failure on lit squares." : NULL;
         const char *key_sequence = code == MAP_LEARN_SPECIALTY ? "S → l" : NULL;
         if (code == MAP_INSPECT) key_sequence = "I -";
-        add_map_action(x, y, direction, code, label, key, key_sequence, detail);
+        add_map_action(x, y, direction, code, label, key, key_sequence, detail, code == MAP_BREATHE);
     }
 }
 
@@ -2144,10 +2144,6 @@ bool web_quick_action(int key)
         else if (key == 'm') command = CMD_CAST;
         else if (key == 'd') command = CMD_DROP;
         else return false;
-    } else if (key == 'A') {
-        const term *map = angband_term[WEB_MAP_TERM];
-        return web_act_on_map_cell((player->grid.x - map->offset_x) * tile_width,
-            (player->grid.y - map->offset_y) * tile_height, MAP_BREATHE);
     } else return false;
     int keymap = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
     if (!key_confirm_command(cmd_lookup_key(command, keymap)) || cmdq_push(command)) return false;
