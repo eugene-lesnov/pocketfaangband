@@ -104,7 +104,6 @@ const padActions = document.querySelector("#pad-actions");
 const quickActionKeys = document.querySelector("#quick-actions");
 const heroActions = document.querySelector("#hero-actions");
 const useAction = document.querySelector("#use-action");
-const packAction = document.querySelector("#pack-action");
 const monsterCommands = document.querySelector("#monster-commands");
 const combatAction = document.querySelector("#combat-action");
 const repeatAction = document.querySelector("#repeat-action");
@@ -297,12 +296,11 @@ const gameMenu = [
     ["Save", "Save"], ["SaveAndQuit", "Save and quit"],
 ];
 const useCommand = ["U", "Use an item", "X", "Use"];
-const packCommand = ["i", "Display inventory listing", null, "Pack"];
 const repeatCommand = ["n", "Repeat previous command", "Ctrl+V"];
 const spellCommands = {
     look: ["l", "Look around", "x", "Look"],
-    browse: ["b", "Browse a book", "P", "Browse"],
-    study: ["G", "Gain new spells", null, "Study"],
+    browse: ["b", "Browse a book", "P"],
+    study: ["G", "Gain new spells"],
     cast: ["m", "Cast a spell", null, "Cast"],
 };
 const breathCommand = ["A", "Breathe with dragon scale mail", null, "Breathe"];
@@ -310,31 +308,29 @@ const monsterCommandsList = [["d", "Drop an item", null, "Drop"], ["m", "Cast a 
     ["r", "Release the monster", null, "Release"]];
 const fireCommand = ["f", "Fire your missile weapon", "t", "Fire"];
 const throwCommand = ["v", "Throw an item", null, "Throw"];
-const restCommand = ["R", "Rest for a while", null, "Rest"];
+const restCommand = ["R", "Rest for a while"];
 const runCommand = [".", "Start running", ","];
-const stealCommand = ["s", "Steal from a monster", null, "Steal"];
-const shapeCommand = ["!", "Change shape", null, "Shape"];
-const houseCommand = ["$", "Move house", null, "Move house"];
+const stealCommand = ["s", "Steal from a monster"];
+const shapeCommand = ["!", "Change shape"];
+const houseCommand = ["$", "Move house"];
 const visibleListCommands = [
     ["[", "Display visible monster list", null, "Monster list"],
     ["]", "Display visible item list", null, "Item list"],
 ];
 const extraCommands = [
     ["p", "Start exploring"], runCommand, restCommand, spellCommands.look, useCommand, repeatCommand,
-    ["r", "Read a scroll", null, "Read"], ["q", "Quaff a potion", null, "Quaff"], ["d", "Drop an item"],
-    ["S", "View abilities", null, "Abilities"], ["M", "Full map", null, "Map"], ["#", "Show the time of day", null, "Time"],
-    ["g", "Pick up objects", null, "Pick up"], ["<", "Go up staircase or along a path"], [">", "Go down staircase or along a path"],
+    ["r", "Read a scroll"], ["q", "Quaff a potion"], ["d", "Drop an item"],
+    ["S", "View abilities"], ["M", "Full map"], ["#", "Show the time of day"],
+    ["g", "Pick up objects"], ["<", "Go up staircase or along a path"], [">", "Go down staircase or along a path"],
     ["u", "Use a staff", "Z"], ["a", "Aim a wand", "z"], ["z", "Zap a rod", "a"],
     spellCommands.study, spellCommands.browse, throwCommand, spellCommands.cast, fireCommand,
-    ["E", "Eat some food"], ["A", "Activate an object", null, "Activate"], ["F", "Fuel your light source"],
+    ["E", "Eat some food"], ["A", "Activate an object"], ["F", "Fuel your light source"],
     [":", "Take notes"], ["/", "Identify symbol"],
     ["K", "Toggle ignoring of items", "O"],
-    ["*", "Target monster or location", null, "Target"], ...visibleListCommands,
-    ["h", "Fire at nearest target", "Tab", "Fire nearest"], ["+", "Alter a grid"], ["T", "Dig a tunnel", "CtrlT"],
-    ["D", "Disarm a trap or chest, or lock a door", null, "Disarm"], ["o", "Open a door or a chest"], ["c", "Close a door"],
+    ["*", "Target monster or location"], ...visibleListCommands,
+    ["h", "Fire at nearest target", "Tab"], ["+", "Alter a grid"], ["T", "Dig a tunnel", "CtrlT"],
+    ["D", "Disarm a trap or chest, or lock a door"], ["o", "Open a door or a chest"], ["c", "Close a door"],
 ];
-const quickSlotCommands = [useCommand, packCommand, ...extraCommands.filter(entry => entry[3] && entry !== useCommand),
-    stealCommand, shapeCommand, houseCommand];
 const panelTitles = { menu: "Menu", commands: "Commands", tiles: "Tiles", character: "Character" };
 const screenTitles = new Map([
     ["aim", "Aim"], ["run-direction", "Run"], ["direction", "Direction"], ["locate", "Locate player on map"],
@@ -445,22 +441,24 @@ let journalEntries;
 let journalPrompt = "";
 let journalExploreStop;
 const preferencesKey = "__POCKETFAANGBAND_PROFILE__-touch";
-const preferences = { leftHanded: false, fastAim: false, tapToMove: true, combat: "cast", firstAction: "U", secondAction: "i", tiles: 0, lastSave: "" };
+const preferences = loadPreferences();
 const finePointer = matchMedia("(any-pointer: fine)");
 let preferencesWriteFailed = false;
-try {
-    const saved = JSON.parse(localStorage.getItem(preferencesKey) || "{}");
-    for (const key of Object.keys(preferences)) {
-        if (typeof saved[key] === typeof preferences[key]) preferences[key] = saved[key];
+
+function loadPreferences() {
+    const defaults = { leftHanded: false, fastAim: false, tapToMove: true, tiles: 0, lastSave: "" };
+    try {
+        const saved = JSON.parse(localStorage.getItem(preferencesKey));
+        if (!saved || typeof saved !== "object" || Array.isArray(saved)) return defaults;
+        for (const [key, fallback] of Object.entries(defaults)) {
+            if (typeof saved[key] !== typeof fallback) saved[key] = fallback;
+        }
+        if (!graphicsModes.has(saved.tiles)) saved.tiles = defaults.tiles;
+        return saved;
+    } catch {
+        return defaults;
     }
-    if (!["cast", "fire", "throw"].includes(preferences.combat)) preferences.combat = "cast";
-    for (const [setting, fallback] of [["firstAction", useCommand], ["secondAction", packCommand]]) {
-        const value = preferences[setting];
-        if (!quickSlotCommands.some(([key]) => key === value) && !/^keymap:\d+:\d+$/.test(value))
-            preferences[setting] = fallback[0];
-    }
-    if (!graphicsModes.has(preferences.tiles)) preferences.tiles = 0;
-} catch {}
+}
 
 function savePreferences() {
     try {
@@ -2868,9 +2866,7 @@ main.addEventListener("click", (event) => {
     const input = button.dataset.input ?
         { type: button.dataset.input, code: Number(button.dataset.value) } :
         { type: "key", code: controlled ? key.charCodeAt(0) & 31 : keyCode(key) };
-    if (input.type === "key" && button.dataset.mods !== undefined) {
-        input.mods = Number(button.dataset.mods);
-    } else if (input.type === "key" && mode === "command" &&
+    if (input.type === "key" && mode === "command" &&
             (playKeys.contains(button) || padActions.contains(button) || button === combatAction ||
                 actionsScreen.contains(button) || mapLists.contains(button))) {
         input.command = true;
@@ -3112,9 +3108,11 @@ monsterCommands.replaceChildren(...monsterCommandsList.map(([key, label, , capti
 }));
 
 function renderQuickActions({ roguelike, quickActions }) {
-    const attacks = { cast: spellCommands.cast, fire: fireCommand, throw: throwCommand };
-    const available = [preferences.combat, "cast", "fire", "throw"].find((attack) => quickActions[attack]);
-    const combat = quickActions.breath ? breathCommand : attacks[available] ?? spellCommands.look;
+    let combat = spellCommands.look;
+    if (quickActions.breath) combat = breathCommand;
+    else if (quickActions.cast) combat = spellCommands.cast;
+    else if (quickActions.fire) combat = fireCommand;
+    else if (quickActions.throw) combat = throwCommand;
     const key = commandKey(combat, roguelike);
     if (quickActions.breath) {
         delete combatAction.dataset.key;
@@ -3128,30 +3126,9 @@ function renderQuickActions({ roguelike, quickActions }) {
     combatAction.setAttribute("aria-label", combat[1]);
     const label = combatAction.firstChild;
     if (label.data !== combat[3]) label.data = combat[3];
-    const usable = { m: quickActions.cast, f: quickActions.fire, h: quickActions.fire, v: quickActions.throw,
-        s: quickActions.canSteal, "!": quickActions.canReshape, "$": quickActions.canMoveHouse };
-    for (const [button, value] of [[useAction, preferences.firstAction], [packAction, preferences.secondAction]]) {
-        if (value.startsWith("keymap:")) {
-            const mapping = quickActions.keymaps.find(entry => entry.id === value);
-            updateKeyButton(button, "Keymap", mapping?.key ?? "—");
-            button.dataset.input = "key";
-            button.dataset.value = mapping?.code ?? 0;
-            button.dataset.mods = mapping?.mods ?? 0;
-            button.setAttribute("aria-label", mapping?.label ?? "Keymap unavailable");
-            button.removeAttribute("aria-keyshortcuts");
-            button.disabled = !mapping;
-            continue;
-        }
-        delete button.dataset.input;
-        delete button.dataset.value;
-        delete button.dataset.mods;
-        const entry = quickSlotCommands.find(([key]) => key === value);
-        const shortcut = commandKey(entry, roguelike);
-        updateKeyButton(button, entry[3], shortcut);
-        button.setAttribute("aria-label", entry[1]);
-        button.setAttribute("aria-keyshortcuts", shortcut);
-        button.disabled = usable[value] === false;
-    }
+    const useKey = commandKey(useCommand, roguelike);
+    updateKeyButton(useAction, useCommand[3], useKey);
+    useAction.setAttribute("aria-keyshortcuts", useKey);
     repeatAction.dataset.key = commandKey(repeatCommand, roguelike);
     setKeyHint(combatAction, key);
     repeatName = quickActions.repeat;
@@ -3159,41 +3136,6 @@ function renderQuickActions({ roguelike, quickActions }) {
     repeatCommandName.textContent = repeatName;
     repeatAction.setAttribute("aria-label", repeatName ? `Repeat ${repeatName}` : "No command to repeat");
     setKeyHint(repeatAction);
-}
-
-function actionPreference(label, setting, choices) {
-    const select = document.createElement("select");
-    for (const [value, name] of choices) select.add(new Option(name, value, false, preferences[setting] === value));
-    if (!choices.some(([value]) => value === preferences[setting])) {
-        const missing = new Option("Keymap unavailable", preferences[setting], false, true);
-        missing.disabled = true;
-        select.add(missing);
-    }
-    select.onchange = () => {
-        preferences[setting] = select.value;
-        savePreferences();
-        if (world?.quickActions) renderQuickActions(world);
-    };
-    const field = document.createElement("label");
-    field.className = "action-preference";
-    field.append(label, select);
-    return field;
-}
-
-function actionButtonSettings() {
-    const mappings = world?.quickActions?.keymaps ?? [];
-    const slotChoices = [...quickSlotCommands, ...mappings.map(entry => [entry.id, entry.label])];
-    const section = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Customize action buttons";
-    section.className = "action-button-settings";
-    section.append(summary,
-        actionPreference("First quick action", "firstAction", slotChoices),
-        actionPreference("Second quick action", "secondAction", slotChoices),
-        actionPreference("Preferred combat action", "combat",
-            [["cast", spellCommands.cast[1]], ["fire", fireCommand[1]], ["throw", throwCommand[1]]]));
-    section.addEventListener("toggle", updatePickerOverflow);
-    return section;
 }
 
 function renderActionsPanel() {
@@ -3211,7 +3153,7 @@ function renderActionsPanel() {
         return;
     }
     if (openPanel === "commands" && world?.quickActions?.commanding) {
-        actionsScreen.replaceChildren(actionButtonSettings(), ...monsterCommandsList.map(([key, label]) =>
+        actionsScreen.replaceChildren(...monsterCommandsList.map(([key, label]) =>
             makeInput("quick-action", keyCode(key), label)));
         return;
     }
@@ -3244,7 +3186,7 @@ function renderActionsPanel() {
         rows.unshift(commands, tilesMenu, themeMenu, padSideMenu);
     }
     if (openPanel === "commands") {
-        const grouped = [actionButtonSettings()];
+        const grouped = [];
         for (const [title, keys] of [
             ["Explore", ["p", ".", "R", "l", "[", "]", "<", ">", "M", "#", "/"]],
             ["Fight", ["m", "f", "v", "h", "*", "s"]],
