@@ -2232,6 +2232,12 @@ function handleWorkerMessage({ data }) {
         case "command-state":
             if (pendingInput === data.request) {
                 commandState = data.text;
+                if (!running && stopTimer === undefined) {
+                    stopTimer = setTimeout(() => {
+                        stopAction.hidden = false;
+                        updateControls();
+                    }, 150);
+                }
                 if (data.world) refreshWorld(data.world);
                 updatePrompt();
             }
@@ -2554,6 +2560,7 @@ function pendingPlayFocus() {
 
 function clearPendingInput() {
     clearTimeout(stopTimer);
+    stopTimer = undefined;
     pendingInput = undefined;
     checkpointFocus = undefined;
     running = false;
@@ -2612,13 +2619,6 @@ function sendInput(input) {
         ["key", "quick-action", "menu-row", "aim-cell", "target-cell", "map-cell", "map-action", "run-direction",
             "open-character"].includes(input.type)) {
         pendingInput = request;
-        if (!running) {
-            stopTimer = setTimeout(() => {
-                stopAction.hidden = false;
-                updateControls();
-                updatePrompt();
-            }, 150);
-        }
     }
     request = undefined;
     if (mode === "text") textFields.disabled = true;
