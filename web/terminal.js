@@ -1666,9 +1666,11 @@ function showMessagePause(data) {
         pausedMessage.textContent = terminalLine(0).replace(/\s*-more-\s*$/, "");
     }
     messagePause.hidden = false;
-    pausedMessage.scrollTop = 0;
     for (const element of pausedControls) element.inert = true;
     if (data.world) refreshWorld(data.world);
+    const lastRow = pausedMessage.lastElementChild;
+    pausedMessage.scrollTop = lastRow ? pausedMessage.scrollTop +
+        lastRow.getBoundingClientRect().top - pausedMessage.getBoundingClientRect().top : 0;
     continueMessage.disabled = false;
     continueMessage.focus({ preventScroll: true });
 }
