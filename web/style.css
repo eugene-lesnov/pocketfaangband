@@ -857,6 +857,7 @@ main:not(.in-world) :is(.view:has(#journal:not([hidden])), .shop-view) #message-
     padding-inline: 0.625rem;
     border-color: var(--accent-border);
 }
+#continue-message > .key-hint { font-size: 0.75rem; line-height: 1; }
 .in-world #message-pause {
     position: static;
     grid-area: journal;
