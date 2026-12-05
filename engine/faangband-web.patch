@@ -11012,7 +11012,7 @@ index 10e10e0..41019a9 100644
 +#endif
  }
 diff --git a/src/ui-store.c b/src/ui-store.c
-index 514c73e..6216372 100644
+index 514c73e..850b75b 100644
 --- a/src/ui-store.c
 +++ b/src/ui-store.c
 @@ -39,6 +39,10 @@
@@ -11224,8 +11224,8 @@ index 514c73e..6216372 100644
 +	if (home) return 0;
 +
 +	int cost = web_store_price_one(store, obj);
-+	const char *unit = tval_can_have_charges(obj) && obj->number > 1 ? " for 1" : " each";
-+	strnfmt(price, price_size, "%d au%s", cost, unit);
++	const char *unit = tval_can_have_charges(obj) ? " for 1" : " each";
++	strnfmt(price, price_size, "%d au%s", cost, obj->number > 1 ? unit : "");
 +	return MAX(0, cost - player->au);
 +}
 +
