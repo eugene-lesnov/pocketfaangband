@@ -28,6 +28,7 @@
 #include "player.h"
 #include "player-birth.h"
 #include "player-calcs.h"
+#include "player-path.h"
 #include "player-properties.h"
 #include "player-spell.h"
 #include "player-timed.h"
@@ -2136,11 +2137,16 @@ bool web_map_cell(int x, int y, int gesture)
     struct map_action_cell nearby[DIR_NE + 1] = { 0 };
     unsigned actions = map_actions(grid, mon, objects, count, gesture != WEB_MAP_HOLD, nearby);
     bool menu = gesture == WEB_MAP_HOLD || here || (actions && (adjacent || mon));
-    if (!menu && direct_move && repeat && square_in_bounds_fully(cave, grid))
+    bool can_move = direct_move && !menu && square_in_bounds_fully(cave, grid);
+    if (can_move && repeat)
         return queue_map_command(adjacent ? CMD_WALK : CMD_PATHFIND, grid);
     describe_map_cell(x, y, grid, menu, actions, mon, objects, count, nearby);
-    if (direct_move && !menu && square_in_bounds_fully(cave, grid))
-        enable_map_route(mouse);
+    if (can_move) {
+        bool reachable = adjacent ?
+            !square_isknown(known, grid) || square_ispassable(known, grid) || square_iscloseddoor(known, grid) :
+            !player->timed[TMD_CONFUSED] && find_path(player, player->grid, grid, NULL) > 0;
+        if (reachable) enable_map_route(mouse);
+    }
     return false;
 }
 
