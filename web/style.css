@@ -1135,7 +1135,13 @@ button > .key-hint {
     overflow-wrap: anywhere;
 }
 #map-action-buttons .key-hint { margin-top: 0; }
-#map-action-buttons .route-empty { padding: 0.25rem 0.25rem 0; color: var(--muted); font-size: 0.75rem; }
+#map-action-buttons .exit-route {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 0.125rem;
+    text-align: center;
+}
+#map-action-buttons .exit-route:disabled { opacity: 1; color: var(--muted); }
 #map-action-footer { display: flex; flex: none; flex-wrap: wrap; gap: 0.25rem; }
 #map-action-footer > button { display: flex; flex: 1 1 5rem; min-width: 0; align-items: center; justify-content: center; gap: 0.5rem; padding: 0 0.25rem; }
 #map-action-footer .key-hint { margin: 0; }

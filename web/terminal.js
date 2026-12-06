@@ -512,7 +512,7 @@ function draw() {
             (view === views.map || containsCell(region, context.target)) ?
             context.target : undefined;
         const inspectionCell = map ? context.mapDetail?.cell ?? context.listSelection?.cell : undefined;
-        const selected = inspectionCell ?? target ?? (map ? context.mapCell : undefined);
+        const selected = inspectionCell ?? target ?? (map && !routeMenuTrigger ? context.mapCell : undefined);
         const cursor = selected ? selected.y * source.width + selected.x : source.cursor;
         const path = aiming && view !== views.terminal ? context.aimPath : undefined;
         const marks = map && !exploring && world?.mapStatus?.discoveries;
@@ -520,7 +520,7 @@ function draw() {
         const discoveries = marks && player && player.placeId === world.placeId &&
             player.x === marks.x && player.y === marks.y ? marks.cells : undefined;
         const frameStop = showDiscoveries && discoveries?.size && !exploreCamera.framed;
-        const mapActions = view === views.map ? context.mapCell?.actions : undefined;
+        const mapActions = map && !routeMenuTrigger ? context.mapCell?.actions : undefined;
         const choosing = view === views.map ? mapDirectionAction : undefined;
         const previousGrid = view.gridElement;
         const cursorCell = mode === "target" && cursor >= 0 ?
@@ -1701,7 +1701,17 @@ continueMessage.addEventListener("click", () => acknowledgeMessage(keyCode("Ente
 
 function updatePrompt() {
     if (!messagePause.hidden) return;
-    const cellDescription = playerActionsTrigger ? "" : context.mapCell?.description;
+    const mapCell = context.mapCell;
+    let cellDescription = playerActionsTrigger ? "" : mapCell?.description;
+    if (routeMenuTrigger && mapCell?.actions) {
+        const currentExit = mapCell.onExit && mapCell.actions.find((action) =>
+            !action.exitRoute && [keyCode("<"), keyCode(">")].includes(action.key));
+        if (currentExit && !mapCell.actions.some((action) => action.exitRoute && action.key === currentExit.key)) {
+            cellDescription = "You are already at this exit. No other known exits in this direction.";
+        } else if (!mapCell.actions.some((action) => action.exitRoute)) {
+            cellDescription = "No known staircases or paths.";
+        }
+    }
     let text = cellDescription || context.prompt || (menu?.options ? undefined : menu?.prompt);
     if (mapDirectionAction) text = `${mapDirectionAction.label} · Choose a direction.`;
     if (mode === "aim") {
@@ -2472,8 +2482,8 @@ function handleWorkerMessage({ data }) {
             }
             if (!mapCellActions.hidden) {
                 mapActionButtons.scrollTop = 0;
-                const item = mapCellActions.querySelector("button:enabled:not([hidden]), .route-empty");
-                item?.focus({ preventScroll: true });
+                const item = mapCellActions.querySelector("button:enabled:not([hidden])");
+                (item ?? routeMenuTrigger)?.focus({ preventScroll: true });
             }
             if (mode === "command" && world && !graphicsRestored) {
                 graphicsRestored = true;
@@ -3051,13 +3061,30 @@ function inMapActionMenu(action) {
     return !!action.exitRoute === !!routeMenuTrigger;
 }
 
+function makeExitRouteButton(symbol) {
+    const { actions, onExit } = context.mapCell;
+    const key = keyCode(symbol);
+    const route = actions.find((action) => action.exitRoute && action.key === key);
+    const label = route?.label ?? (symbol === "<" ? "Up staircase or path to less danger" : "Down staircase or path to greater danger");
+    const button = route ? makeInput("map-action", route.code, label) : makeButton(label);
+    button.className = "exit-route";
+    button.disabled = !route;
+    button.setAttribute("aria-label", `Walk to the nearest ${label.toLowerCase()}`);
+    setKeyHint(button, symbol);
+    if (!route) {
+        const standingHere = onExit && actions.some((action) => !action.exitRoute && action.key === key);
+        button.setAttribute("aria-description", standingHere ? "You are here" : "No known staircase or path");
+    }
+    return button;
+}
+
 function renderMapActions(state) {
-    const { actions, here, onExit } = context.mapCell;
+    const { actions, here } = context.mapCell;
     const buttons = [];
     const mapAttacks = [];
     const footer = [];
-    const menuActions = actions.filter(inMapActionMenu).sort((a, b) => a.code - b.code);
-    for (const { code, label, key, keySequence, targets, detail, combat, exitRoute } of menuActions) {
+    const menuActions = routeMenuTrigger ? [] : actions.filter(inMapActionMenu).sort((a, b) => a.code - b.code);
+    for (const { code, label, key, keySequence, targets, detail, combat } of menuActions) {
         const direction = targets?.length === 1 ? mapDirections[targets[0].direction] : undefined;
         const button = makeInput("map-action", code, direction?.arrow ? `${label} ${direction.arrow}` : label);
         if (direction) button.setAttribute("aria-label", `${label}, ${direction.name}`);
@@ -3068,20 +3095,13 @@ function renderMapActions(state) {
             button.append(hint);
             button.setAttribute("aria-description", detail);
         }
-        if (exitRoute) button.setAttribute("aria-label", `Walk to the nearest ${label.toLowerCase()}`);
         if (here && combat) mapAttacks.push(button);
         else if (here && key === keyCode(restCommand[0])) {
             button.classList.add("rest-action");
             footer.push(button);
         } else buttons.push(button);
     }
-    if (routeMenuTrigger && !buttons.length) {
-        const message = document.createElement("p");
-        message.className = "route-empty";
-        message.textContent = onExit ? "No other known staircases or paths." : "No known staircases or paths to walk to.";
-        message.tabIndex = -1;
-        buttons.push(message);
-    }
+    if (routeMenuTrigger) buttons.push(makeExitRouteButton("<"), makeExitRouteButton(">"));
     const attacks = here && !routeMenuTrigger && state?.quickActions && !state.quickActions.commanding ?
         makeCombatButtons(state, mapAttacks) : [];
     mapCellActions.setAttribute("aria-label", routeMenuTrigger ? "Staircase and path routes" : here ? "Actions" : "Cell actions");
