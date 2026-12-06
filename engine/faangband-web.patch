@@ -7365,7 +7365,7 @@ index 516b0d7..9c8dc55 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..68633d2 100644
+index 1182f0e..1602022 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,167 @@
@@ -7427,7 +7427,7 @@ index 1182f0e..68633d2 100644
 +bool web_read_text(char *buf, size_t size);
 +void web_set_direction_center(bool available);
 +void web_set_target_options(bool free_aim, int count, bool can_select,
-+	bool can_inspect, bool attack);
++	bool can_inspect, bool attack, bool looking);
 +void web_show_monster_details(const struct monster *mon, const struct monster_lore *lore);
 +enum { WEB_MAP_TERM = 6 };
 +enum web_map_gesture { WEB_MAP_TAP, WEB_MAP_HOLD, WEB_MAP_REPEAT, WEB_MAP_INSPECT,
@@ -11535,7 +11535,7 @@ index 514c73e..850b75b 100644
  	/* Load the screen */
  	screen_load();
 diff --git a/src/ui-target.c b/src/ui-target.c
-index 4827b5d..4e4b2cb 100644
+index 4827b5d..55c8209 100644
 --- a/src/ui-target.c
 +++ b/src/ui-target.c
 @@ -39,6 +39,9 @@
@@ -11548,16 +11548,16 @@ index 4827b5d..4e4b2cb 100644
  #include "ui-mon-lore.h"
  #include "ui-object.h"
  #include "ui-output.h"
-@@ -387,7 +390,13 @@ static ui_event target_recall_loop_object(struct object *obj, int y, int x,
+@@ -386,8 +389,14 @@ static ui_event target_recall_loop_object(struct object *obj, int y, int x,
+ 
  	while (1) {
  		if (recall) {
--			display_object_recall_interactive(cave->objects[obj->oidx]);
 +#ifdef __EMSCRIPTEN__
 +			web_show_floor_object(cave->objects[obj->oidx], loc(x, y));
 +			recall = false;
 +			continue;
 +#else
-+			display_object_recall_interactive(cave->objects[obj->oidx]);
+ 			display_object_recall_interactive(cave->objects[obj->oidx]);
  			press = inkey_m();
 +#endif
  		} else {
@@ -11638,7 +11638,19 @@ index 4827b5d..4e4b2cb 100644
  
  				/*
  				 * Now that the user's done with the display
-@@ -1341,8 +1387,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1269,7 +1315,11 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+ 	int wid, hgt, help_prompt_loc;
+ 
+ 	bool done = false;
++#ifdef __EMSCRIPTEN__
++	bool show_interesting = !(mode & TARGET_LOOK);
++#else
+ 	bool show_interesting = true;
++#endif
+ 	bool help = false;
+ 	keycode_t ignore_key = cmd_lookup_key(CMD_IGNORE,
+ 		(OPT(player, rogue_like_commands)) ?
+@@ -1341,8 +1391,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  					player->grid.y, player->grid.x);
  
  		/* Describe and Prompt */
@@ -11654,7 +11666,7 @@ index 4827b5d..4e4b2cb 100644
 +			!player->timed[TMD_IMAGE] && ((mon && monster_is_obvious(mon)) ||
 +				pile_has_known(square_object(cave, grid)));
 +		web_set_target_options(use_free_mode, point_set_size(targets),
-+			can_select, can_inspect, attack);
++			can_select, can_inspect, attack, (mode & TARGET_LOOK) != 0);
 +#endif
  		ui_event press = target_set_interactive_aux(y, x,
  				mode | (use_free_mode ? TARGET_LOOK : 0));
@@ -11664,7 +11676,7 @@ index 4827b5d..4e4b2cb 100644
  
  		/* Remove the path */
  		if (path_drawn) load_path(path_n, path_g, path_char, path_attr);
-@@ -1391,11 +1454,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1391,11 +1458,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			}
  			done = true;
  
@@ -11682,7 +11694,7 @@ index 4827b5d..4e4b2cb 100644
  			/* If they clicked on an edge of the map, drag the cursor further
  			   to trigger a panel scroll */
  			if (press.mouse.y <= 1) {
-@@ -1407,6 +1475,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1407,6 +1479,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			} else if (press.mouse.x >= Term->wid - 2) {
  				x++;
  			}
@@ -11690,6 +11702,16 @@ index 4827b5d..4e4b2cb 100644
  
  			/* Restrict cursor to inbounds */
  			x = MAX(0, MIN(x, cave->width - 1));
+@@ -1418,6 +1491,9 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+ 			 */
+ 			adjust_panel_help(y, x, help, player, mode, &targets,
+ 				&show_interesting, &target_index);
++#ifdef __EMSCRIPTEN__
++			if (mode & TARGET_LOOK) show_interesting = false;
++#endif
+ 
+ 		} else if (event_is_key(press, ESCAPE) || event_is_key(press, 'q')) {
+ 			/* Cancel */
 diff --git a/src/ui-term.c b/src/ui-term.c
 index 929b0f6..d4ce900 100644
 --- a/src/ui-term.c
