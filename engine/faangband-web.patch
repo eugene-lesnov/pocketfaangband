@@ -1644,7 +1644,7 @@ index e99cde1..f7caf7c 100644
 +OP(birth_thrall,          "Start as a thrall on the steps of Angband (wilderness only)",
  BIRTH, false)
 diff --git a/src/load.c b/src/load.c
-index f515a9a..1430403 100644
+index f515a9a..f4258c4 100644
 --- a/src/load.c
 +++ b/src/load.c
 @@ -461,7 +461,11 @@ int rd_options(void)
@@ -1659,6 +1659,19 @@ index f515a9a..1430403 100644
  
  	/* Read lazy movement delay */
  	rd_byte(&b);
+@@ -899,10 +903,12 @@ int rd_player(void)
+ 	/* Repair maximum dungeon level */
+ 	if (player->max_depth < 0) player->max_depth = 1;
+ 
++#ifndef __EMSCRIPTEN__
+ 	/* Reset cause of death */
+ 	if (player->chp >= 0)
+ 		my_strcpy(player->died_from, "(alive and well)",
+ 				  sizeof(player->died_from));
++#endif
+ 
+ 	/* Location info */
+ 	for (i = 0; i < 4; i++) {
 diff --git a/src/main.c b/src/main.c
 index 2cecddd..51a5297 100644
 --- a/src/main.c
@@ -2209,7 +2222,7 @@ index 13e6d7a..8b86352 100644
  
  /**
 diff --git a/src/obj-pile.c b/src/obj-pile.c
-index b4d4be8..708e0f1 100644
+index b4d4be8..a7223f5 100644
 --- a/src/obj-pile.c
 +++ b/src/obj-pile.c
 @@ -836,7 +836,7 @@ struct object *floor_object_for_use(struct player *p, struct object *obj,
@@ -2221,6 +2234,15 @@ index b4d4be8..708e0f1 100644
  
  	/* Bounds check */
  	num = MIN(num, obj->number);
+@@ -1303,7 +1303,7 @@ int scan_floor(struct object **items, int max_size, struct player *p,
+ 	int num = 0;
+ 
+ 	/* Sanity */
+-	if (!square_in_bounds(cave, p->grid)) return 0;
++	if (!cave || !square_in_bounds(cave, p->grid)) return 0;
+ 
+ 	/* Scan all objects in the grid */
+ 	for (obj = square_object(cave, p->grid); obj; obj = obj->next) {
 diff --git a/src/option.h b/src/option.h
 index 29faa51..575a57a 100644
 --- a/src/option.h
@@ -4794,7 +4816,7 @@ index 078a7c9..d0e369f 100644
  	/* Set up the item list variables */
  	selection = 0;
 diff --git a/src/ui-death.c b/src/ui-death.c
-index e8fdf53..b37d58f 100644
+index e8fdf53..3fac627 100644
 --- a/src/ui-death.c
 +++ b/src/ui-death.c
 @@ -23,6 +23,11 @@
@@ -5017,7 +5039,7 @@ index e8fdf53..b37d58f 100644
  /**
   * Display the winner crown
   */
-@@ -401,11 +416,69 @@ static void display_winner(void)
+@@ -401,11 +416,63 @@ static void display_winner(void)
  }
  
  
@@ -5031,12 +5053,6 @@ index e8fdf53..b37d58f 100644
 +	web_set_outcome(kind, player->full_name, player->race->name,
 +		player->class->name, player->lev, level_name(&world->levels[player->place]), player->exp,
 +		player->au, player->died_from, outcome_time);
-+}
-+
-+static void web_results_message(const char *text, uint16_t count, uint16_t type)
-+{
-+	const char *detail = count > 1 ? format("Repeated %d times", count) : NULL;
-+	web_add_results_entry(text, detail, false);
 +}
 +
 +static void web_results_item(const struct object *object, const char *slot)
@@ -5087,7 +5103,7 @@ index e8fdf53..b37d58f 100644
  	char buf[1024];
  	char ftmp[80];
  
-@@ -430,6 +503,7 @@ static void death_file(const char *title, int row)
+@@ -430,6 +497,7 @@ static void death_file(const char *title, int row)
  		/* Flush messages */
  		event_signal(EVENT_MESSAGE_FLUSH);
  	}
@@ -5095,7 +5111,7 @@ index e8fdf53..b37d58f 100644
  }
  
  /**
-@@ -437,6 +511,13 @@ static void death_file(const char *title, int row)
+@@ -437,6 +505,13 @@ static void death_file(const char *title, int row)
   */
  static void death_info(const char *title, int row)
  {
@@ -5109,7 +5125,7 @@ index e8fdf53..b37d58f 100644
  	struct store *home = store_home(player);
  
  	screen_save();
-@@ -520,6 +601,7 @@ static void death_info(const char *title, int row)
+@@ -520,6 +595,7 @@ static void death_info(const char *title, int row)
  	}
  
  	screen_load();
@@ -5117,23 +5133,7 @@ index e8fdf53..b37d58f 100644
  }
  
  /**
-@@ -527,9 +609,15 @@ static void death_info(const char *title, int row)
-  */
- static void death_messages(const char *title, int row)
- {
-+#ifdef __EMSCRIPTEN__
-+	web_set_results_list("Messages");
-+	messages_foreach(MESSAGE_NEWEST_FIRST, web_results_message);
-+	web_wait_for_back(WEB_INPUT_RESULTS_LIST);
-+#else
- 	screen_save();
- 	do_cmd_messages();
- 	screen_load();
-+#endif
- }
- 
- /**
-@@ -537,9 +625,27 @@ static void death_messages(const char *title, int row)
+@@ -537,9 +613,28 @@ static void death_messages(const char *title, int row)
   */
  static void death_scores(const char *title, int row)
  {
@@ -5147,7 +5147,8 @@ index e8fdf53..b37d58f 100644
 +		const struct high_score *score = &scores[i];
 +		bool highlight = !found && streq(score->who, current.who) &&
 +			streq(score->pts, current.pts) && streq(score->how, current.how) &&
-+			streq(score->turns, current.turns) && streq(score->day, current.day) &&
++			streq(score->turns, current.turns) &&
++			(!outcome_time || streq(score->day, current.day)) &&
 +			streq(score->p_r, current.p_r) && streq(score->p_c, current.p_c);
 +		found |= highlight;
 +		web_add_score_entry(score, i, highlight);
@@ -5161,7 +5162,7 @@ index e8fdf53..b37d58f 100644
  }
  
  /**
-@@ -550,6 +656,14 @@ static void death_examine(const char *title, int row)
+@@ -550,6 +645,14 @@ static void death_examine(const char *title, int row)
  	struct object *obj;
  	const char *q, *s;
  
@@ -5176,7 +5177,7 @@ index e8fdf53..b37d58f 100644
  	/* Get an item */
  	q = "Examine which item? ";
  	s = "You have nothing to examine.";
-@@ -586,6 +700,7 @@ static void death_spoilers(const char *title, int row)
+@@ -586,6 +689,7 @@ static void death_spoilers(const char *title, int row)
  	do_cmd_spoilers();
  }
  
@@ -5184,7 +5185,7 @@ index e8fdf53..b37d58f 100644
  /***
   * Menu command: start a new game
   */
-@@ -593,6 +708,7 @@ static void death_new_game(const char *title, int row)
+@@ -593,6 +697,7 @@ static void death_new_game(const char *title, int row)
  {
      play_again = get_check("Start a new game? ");
  }
@@ -5192,7 +5193,7 @@ index e8fdf53..b37d58f 100644
  
  /**
   * Menu structures for the death menu. Note that Quit must always be the
-@@ -600,19 +716,62 @@ static void death_new_game(const char *title, int row)
+@@ -600,31 +705,85 @@ static void death_new_game(const char *title, int row)
   */
  static menu_action death_actions[] =
  {
@@ -5255,13 +5256,21 @@ index e8fdf53..b37d58f 100644
  /**
   * Handle character death
   */
-@@ -625,6 +784,17 @@ void death_screen(void)
- 	/* Dump bones file */
- 	make_bones();
+-void death_screen(void)
++void death_screen(bool saved)
+ {
+ 	struct menu *death_menu;
+ 	bool done = false;
+ 	const region area = { 51, 2, 0, N_ELEMENTS(death_actions) };
  
+ 	/* Dump bones file */
+-	make_bones();
+-
++	if (!saved) make_bones();
++
 +#ifdef __EMSCRIPTEN__
-+	outcome_time = time(NULL);
-+	if (player->total_winner) {
++	outcome_time = saved ? 0 : time(NULL);
++	if (player->total_winner && !saved) {
 +		enum web_input_mode previous = web_set_input_mode(WEB_INPUT_VICTORY);
 +		web_exit_summary();
 +		event_signal(EVENT_INPUT_FLUSH);
@@ -5273,7 +5282,7 @@ index e8fdf53..b37d58f 100644
  	/* Winner */
  	if (player->total_winner)
  	{
-@@ -633,6 +803,7 @@ void death_screen(void)
+@@ -633,6 +792,7 @@ void death_screen(void)
  
  	/* Tombstone/retiring */
  	display_exit_screen();
@@ -5281,7 +5290,7 @@ index e8fdf53..b37d58f 100644
  
  	/* Flush all input and output */
  	event_signal(EVENT_INPUT_FLUSH);
-@@ -643,6 +814,9 @@ void death_screen(void)
+@@ -643,6 +803,9 @@ void death_screen(void)
  			N_ELEMENTS(death_actions));
  
  	death_menu->flags = MN_CASELESS_TAGS;
@@ -5291,7 +5300,7 @@ index e8fdf53..b37d58f 100644
  
  	menu_layout(death_menu, &area);
  
-@@ -656,7 +830,15 @@ void death_screen(void)
+@@ -656,7 +819,15 @@ void death_screen(void)
  		}
  		else if (e.type == EVT_SELECT)
  		{
@@ -6253,7 +6262,7 @@ index d805f11..8d5dce6 100644
  /**
   * Convert a keypress into something the user can read (not designed to be used
 diff --git a/src/ui-game.c b/src/ui-game.c
-index e0133fd..d43c283 100644
+index e0133fd..2e940f3 100644
 --- a/src/ui-game.c
 +++ b/src/ui-game.c
 @@ -33,6 +33,7 @@
@@ -6392,7 +6401,27 @@ index e0133fd..d43c283 100644
  			msg("Cancelled.");
  		}
  	}
-@@ -772,6 +812,34 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
+@@ -730,6 +770,19 @@ static bool start_game(bool new_game)
+ 		return false;
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	if (exists && player->is_dead && !new_game) {
++		update_player_object_knowledge(player);
++		calc_bonuses(player, &player->state, false, false);
++		calc_bonuses(player, &player->known_state, true, false);
++		event_signal(EVENT_LEAVE_INIT);
++		event_signal(EVENT_ENTER_GAME);
++		death_screen(true);
++		web_finish_run(play_again);
++		quit(NULL);
++	}
++#endif
++
+ 	/* No living character loaded */
+ 	if (player->is_dead || new_game) {
+ 		character_generated = false;
+@@ -772,6 +825,34 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
  	mem_free(entries);
  }
  
@@ -6427,7 +6456,7 @@ index e0133fd..d43c283 100644
  /**
   * Help play_game():  implement the savefile selection menu.
   *
-@@ -779,10 +847,16 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
+@@ -779,10 +860,16 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
   * by an earlier one could not be loaded.
   * \param new_game points to a boolean.  The pointed to value at entry is not
   * used.  At exit *new_game will be true if the user selected to start a new
@@ -6446,7 +6475,7 @@ index e0133fd..d43c283 100644
  	/* Build the list of selections. */
  	savefile_getter g = NULL;
  	/*
-@@ -882,6 +956,14 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -882,6 +969,14 @@ static void select_savefile(bool retry, bool *new_game)
  	menu_layout(m, &m_region);
  	m->cursor = default_entry;
  	m->flags |= MN_DBL_TAP;
@@ -6461,7 +6490,7 @@ index e0133fd..d43c283 100644
  
  	screen_save();
  	prt("Select the save to use (movement keys and enter or mouse) or quit",
-@@ -889,11 +971,38 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -889,11 +984,38 @@ static void select_savefile(bool retry, bool *new_game)
  	prt("(escape or second mouse button).", 1, 0);
  	prt((retry) ? "The previously selected savefile was unusable." : "",
  		2, 0);
@@ -6501,7 +6530,7 @@ index e0133fd..d43c283 100644
  			*new_game = true;
  		} else {
  			*new_game = false;
-@@ -908,8 +1017,14 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -908,8 +1030,14 @@ static void select_savefile(bool retry, bool *new_game)
  	cleanup_savefile_selection_strings(entries, count);
  
  	if (selection.type == EVT_ESCAPE) {
@@ -6516,7 +6545,7 @@ index e0133fd..d43c283 100644
  }
  
  /**
-@@ -924,6 +1039,12 @@ void play_game(enum game_mode_type mode)
+@@ -924,6 +1052,12 @@ void play_game(enum game_mode_type mode)
  		switch (mode) {
  		case GAME_LOAD:
  		case GAME_NEW:
@@ -6529,7 +6558,7 @@ index e0133fd..d43c283 100644
  			if (!start_game(mode == GAME_NEW)) {
  				quit("Broken savefile");
  			}
-@@ -934,7 +1055,9 @@ void play_game(enum game_mode_type mode)
+@@ -934,7 +1068,9 @@ void play_game(enum game_mode_type mode)
  				bool new_game = false, retry = false;
  
  				while (1) {
@@ -6540,7 +6569,7 @@ index e0133fd..d43c283 100644
  					if (start_game(new_game)) {
  						break;
  					}
-@@ -955,11 +1078,22 @@ void play_game(enum game_mode_type mode)
+@@ -955,11 +1091,22 @@ void play_game(enum game_mode_type mode)
  			pre_turn_refresh();
  			cmd_get_hook(CTX_GAME);
  			run_game_loop();
@@ -6563,7 +6592,7 @@ index e0133fd..d43c283 100644
  		if (!play_again) break;
  
  		cleanup_angband();
-@@ -1024,6 +1158,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
+@@ -1024,6 +1171,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
  	return result;
  }
  
@@ -6583,7 +6612,7 @@ index e0133fd..d43c283 100644
  /**
   * Save the game.
   */
-@@ -1048,7 +1195,7 @@ bool save_game_checked(void)
+@@ -1048,7 +1208,7 @@ bool save_game_checked(void)
  	disturb(player);
  
  	/* Clear messages */
@@ -6592,7 +6621,7 @@ index e0133fd..d43c283 100644
  
  	/* Handle stuff */
  	handle_stuff(player);
-@@ -1062,18 +1209,6 @@ bool save_game_checked(void)
+@@ -1062,18 +1222,6 @@ bool save_game_checked(void)
  	/* The player is not dead */
  	my_strcpy(player->died_from, "(saved)", sizeof(player->died_from));
  
@@ -6611,7 +6640,7 @@ index e0133fd..d43c283 100644
  	/* Save the window prefs */
  	path_build(path, sizeof(path), ANGBAND_DIR_USER, "window.prf");
  	if (!prefs_save(path, option_dump, "Dump window settings"))
-@@ -1082,11 +1217,22 @@ bool save_game_checked(void)
+@@ -1082,11 +1230,22 @@ bool save_game_checked(void)
  	/* Refresh */
  	Term_fresh();
  
@@ -6635,7 +6664,7 @@ index e0133fd..d43c283 100644
  
  	/* Refresh */
  	Term_fresh();
-@@ -1104,10 +1250,8 @@ bool save_game_checked(void)
+@@ -1104,10 +1263,8 @@ bool save_game_checked(void)
   * \param prompt_failed_save If true, prompt the user to retry if saving fails.
   * Otherwise, no prompt is issued.
   *
@@ -6648,13 +6677,14 @@ index e0133fd..d43c283 100644
   */
  void close_game(bool prompt_failed_save)
  {
-@@ -1137,19 +1281,28 @@ void close_game(bool prompt_failed_save)
+@@ -1137,19 +1294,28 @@ void close_game(bool prompt_failed_save)
  	/* Handle death or life */
  	if (player->is_dead) {
  		death_knowledge(player);
 +#ifndef __EMSCRIPTEN__
  		if (Term->mapped_flag && !terms_disconnecting) {
- 			death_screen();
+-			death_screen();
++			death_screen(false);
  		}
 +#endif
  
@@ -6673,12 +6703,12 @@ index e0133fd..d43c283 100644
  			}
  		}
 +#ifdef __EMSCRIPTEN__
-+		death_screen();
++		death_screen(false);
 +#endif
  	} else {
  		/* Save the game */
  		while (prompting && !save_game_checked()) {
-@@ -1159,6 +1312,10 @@ void close_game(bool prompt_failed_save)
+@@ -1159,6 +1325,10 @@ void close_game(bool prompt_failed_save)
  			}
  		}
  
@@ -6689,7 +6719,7 @@ index e0133fd..d43c283 100644
  		if (Term->mapped_flag && !terms_disconnecting) {
  			struct keypress ch;
  
-@@ -1167,6 +1324,7 @@ void close_game(bool prompt_failed_save)
+@@ -1167,6 +1337,7 @@ void close_game(bool prompt_failed_save)
  			if (ch.code != ESCAPE)
  				predict_score(false);
  		}
@@ -10117,9 +10147,18 @@ index 96e1551..ae31100 100644
 +#endif
  }
 diff --git a/src/ui-player.c b/src/ui-player.c
-index 4612f74..3be4d28 100644
+index 4612f74..087ab86 100644
 --- a/src/ui-player.c
 +++ b/src/ui-player.c
+@@ -868,7 +868,7 @@ static struct panel *get_panel_skills(void) {
+ 	int skill;
+ 	uint8_t attr;
+ 	const char *desc;
+-	int depth = cave ? cave->depth : 0;
++	int depth = cave ? cave->depth : player->depth;
+ 
+ #define BOUND(x, min, max)		MIN(max, MAX(min, x))
+ 
 @@ -1035,6 +1035,169 @@ void display_player(int mode)
  	}
  }
@@ -10290,7 +10329,7 @@ index 4612f74..3be4d28 100644
  
  /**
   * Write a character dump
-@@ -1327,6 +1490,17 @@ bool dump_save(const char *path)
+@@ -1327,6 +1490,22 @@ bool dump_save(const char *path)
  
  
  
@@ -10301,14 +10340,19 @@ index 4612f74..3be4d28 100644
 +	const char *path = "/tmp/pocketfaangband-character.txt";
 +	strnfmt(filename, sizeof(filename), "%s.txt",
 +		player->full_name[0] ? player->full_name : "FAangband");
-+	web_download_file(dump_save(path) ? path : NULL, filename, "Character dump failed!");
++	bool saved = dump_save(path);
++	if (player->is_dead) {
++		web_show_generated_file("File dump", saved ? path : NULL, filename);
++	} else {
++		web_download_file(saved ? path : NULL, filename, "Character dump failed!");
++	}
 +}
 +#endif
 +
  #define INFO_SCREENS 2 /* Number of screens in character info mode */
  
  
-@@ -1357,11 +1531,28 @@ void do_cmd_change_name(void)
+@@ -1357,11 +1536,28 @@ void do_cmd_change_name(void)
  		Term_putstr(2, prompt_line, -1, COLOUR_WHITE, p);
  
  		/* Query */
@@ -10337,7 +10381,7 @@ index 4612f74..3be4d28 100644
  				case 'c': {
  					if(arg_force_name)
  						msg("You are not allowed to change your name!");
-@@ -1377,7 +1568,11 @@ void do_cmd_change_name(void)
+@@ -1377,7 +1573,11 @@ void do_cmd_change_name(void)
  					break;
  				}
  
@@ -10349,7 +10393,7 @@ index 4612f74..3be4d28 100644
  					char buf[1024];
  					char fname[80];
  
-@@ -1391,6 +1586,7 @@ void do_cmd_change_name(void)
+@@ -1391,6 +1591,7 @@ void do_cmd_change_name(void)
  						else
  							msg("Character dump failed!");
  					}
@@ -12053,3 +12097,33 @@ index dc40790..77c0e71 100644
  const wchar_t *textblock_text(textblock *tb);
  const uint8_t *textblock_attrs(textblock *tb);
  
+diff --git a/src/ui-death.h b/src/ui-death.h
+index 784e425..49ed79c 100644
+--- a/src/ui-death.h
++++ b/src/ui-death.h
+@@ -19,6 +19,6 @@
+ #ifndef UI_DEATH_H
+ #define UI_DEATH_H
+ 
+-extern void death_screen(void);
++extern void death_screen(bool saved);
+ 
+ #endif /* !UI_DEATH_H */
+diff --git a/src/savefile.c b/src/savefile.c
+index 7c0ed40..a649174 100644
+--- a/src/savefile.c
++++ b/src/savefile.c
+@@ -644,6 +644,13 @@ bool savefile_load(const char *path, bool cheat_death)
+ 	ok = try_load(f, loaders);
+ 	file_close(f);
+ 
++#ifdef __EMSCRIPTEN__
++	if (ok && !player->is_dead && player->chp >= 0) {
++		my_strcpy(player->died_from, "(alive and well)",
++			sizeof(player->died_from));
++	}
++#endif
++
+ 	if (player->is_dead && cheat_death) {
+ 			player->is_dead = false;
+ 			player->chp = player->mhp;
