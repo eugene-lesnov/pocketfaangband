@@ -1509,11 +1509,11 @@ static void publish_quick_actions(void)
     bool cast = has_action_item(obj_can_cast_from, locations);
     bool can_revert_to_cast = player_is_shapechanged(player) &&
         has_action_item(book_regains_spell_after_reverting, locations);
-    const char *cast_unavailable = !cast && can_revert_to_cast ? "Return to normal" : NULL;
+    const char *cast_unavailable = player_is_shapechanged(player) ? "Return to normal" : NULL;
     const char *fire_unavailable = player_is_shapechanged(player) ? "Return to normal" : NULL;
-    if (player->timed[TMD_BLIND] || no_light(player)) {
+    if (!cast_unavailable && (player->timed[TMD_BLIND] || no_light(player))) {
         cast_unavailable = "You cannot see!";
-    } else if (player->timed[TMD_CONFUSED]) {
+    } else if (!cast_unavailable && player->timed[TMD_CONFUSED]) {
         cast_unavailable = "You are too confused!";
     }
     send_quick_actions(cast || can_revert_to_cast, can_fire_at_target(), cast_unavailable, fire_unavailable,
