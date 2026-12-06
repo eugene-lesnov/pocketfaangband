@@ -7365,10 +7365,10 @@ index 516b0d7..9c8dc55 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..80a541a 100644
+index 1182f0e..68633d2 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,166 @@
+@@ -24,6 +24,167 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7500,6 +7500,7 @@ index 1182f0e..80a541a 100644
 +bool web_sync_profile(void);
 +void web_set_option_notice(const char *message);
 +void web_set_menu_sections(int current, int available);
++bool web_choose_use_item(struct object **choice, bool (*tester)(const struct object *), int mode);
 +void web_set_inven_burden(const char *burden);
 +void web_set_inventory_selection(int row);
 +void web_set_store(const char *name, bool home, bool inspect_only, bool item_actions,
@@ -7535,7 +7536,7 @@ index 1182f0e..80a541a 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +227,10 @@ struct command_list
+@@ -67,6 +228,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7546,7 +7547,7 @@ index 1182f0e..80a541a 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +268,7 @@ ui_event inkey_m(void);
+@@ -104,6 +269,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7554,7 +7555,7 @@ index 1182f0e..80a541a 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +279,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +280,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -8906,7 +8907,7 @@ index 1dbecbb..c0fa656 100644
  	textblock_free(tb);
  	object_list_free(list);
 diff --git a/src/ui-object.c b/src/ui-object.c
-index b19545e..9a40dbf 100644
+index b19545e..929ce19 100644
 --- a/src/ui-object.c
 +++ b/src/ui-object.c
 @@ -131,6 +131,15 @@ wchar_t object_char(const struct object *obj)
@@ -9097,7 +9098,18 @@ index b19545e..9a40dbf 100644
  	if (evt.type == EVT_SWITCH && !newmenu) {
  		bool left = evt.key.code == ARROW_LEFT;
  
-@@ -1371,7 +1457,7 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
+@@ -1323,6 +1409,10 @@ static struct object *item_menu(cmd_code cmd, int prompt_size, int mode)
+ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
+ 					 cmd_code cmd, item_tester tester, int mode)
+ {
++#ifdef __EMSCRIPTEN__
++	if (cmd == CMD_USE && web_choose_use_item(choice, tester, mode))
++		return *choice != NULL;
++#endif
+ 	bool use_inven = ((mode & USE_INVEN) ? true : false);
+ 	bool use_equip = ((mode & USE_EQUIP) ? true : false);
+ 	bool use_quiver = ((mode & USE_QUIVER) ? true : false);
+@@ -1371,7 +1461,7 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
  		olist_mode |= OLIST_RECHARGE;
  
  	/* Paranoia XXX XXX XXX */
@@ -9106,7 +9118,7 @@ index b19545e..9a40dbf 100644
  
  	/* Full inventory */
  	i1 = 0;
-@@ -1457,6 +1543,14 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
+@@ -1457,6 +1547,14 @@ bool textui_get_item(struct object **choice, const char *pmt, const char *str,
  	throwing_num = scan_items(throwing_list, throwing_max, player,
  		USE_INVEN | USE_QUIVER | USE_FLOOR, obj_is_throwing);
  
@@ -9121,7 +9133,7 @@ index b19545e..9a40dbf 100644
  	/* Require at least one legal choice */
  	if (allow_inven || allow_equip || allow_quiver || allow_floor) {
  		/* Use throwing menu if at all possible */
-@@ -1654,7 +1748,7 @@ void display_object_recall_interactive(struct object *obj)
+@@ -1654,7 +1752,7 @@ void display_object_recall_interactive(struct object *obj)
  	char header_buf[120];
  	textblock *tb;
  
