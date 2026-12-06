@@ -3062,14 +3062,20 @@ function makeInput(type, code, label) {
 }
 
 function makeCombatButtons({ quickActions, roguelike }, mapAttacks) {
-    const commands = [];
-    if (quickActions.fire) commands.push(fireCommand);
-    if (quickActions.cast) commands.push(spellCommands.cast);
-    if (quickActions.throw) commands.push(throwCommand);
-    if (!commands.length && !mapAttacks.length) commands.push(spellCommands.look);
-    return commands.map((command) => {
-        const button = makeKey(commandKey(command, roguelike), command[3], command[1]);
+    const commands = [["cast", spellCommands.cast], ["fire", fireCommand]];
+    return commands.filter(([action]) => quickActions[action]).map(([action, command]) => {
+        const key = commandKey(command, roguelike);
+        const button = makeKey(key, command[3], command[1]);
+        button.classList.add("primary-action");
         setKeyHint(button);
+        const unavailable = quickActions[`${action}Unavailable`];
+        if (unavailable) {
+            button.disabled = true;
+            const detail = document.createElement("small");
+            detail.textContent = unavailable;
+            button.append(detail);
+            button.setAttribute("aria-description", unavailable);
+        }
         return button;
     }).concat(mapAttacks);
 }
@@ -3112,9 +3118,11 @@ function renderMapActions(state) {
             button.append(hint);
             button.setAttribute("aria-description", detail);
         }
-        if (here && combat) mapAttacks.push(button);
-        else if (here && key === keyCode(restCommand[0])) {
-            button.classList.add("rest-action");
+        if (here && combat) {
+            button.classList.add("primary-action");
+            mapAttacks.push(button);
+        } else if (here && key === keyCode(restCommand[0])) {
+            button.classList.add("primary-action");
             footer.push(button);
         } else buttons.push(button);
     }
@@ -3123,7 +3131,7 @@ function renderMapActions(state) {
         makeCombatButtons(state, mapAttacks) : [];
     mapCellActions.setAttribute("aria-label", routeMenuTrigger ? "Staircase and path routes" : here ? "Actions" : "Cell actions");
     mapActionButtons.replaceChildren(...buttons);
-    mapActionFooter.replaceChildren(closeMapCellActions, ...attacks, ...footer);
+    mapActionFooter.replaceChildren(closeMapCellActions, ...footer, ...attacks);
     if (here && !routeMenuTrigger && actions.some((action) => action.targets)) centerPending = true;
 }
 

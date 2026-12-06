@@ -1428,10 +1428,13 @@ EM_JS(void, send_frame, (int map, int width, int height, const wchar_t *chars,
     Module['sendFrame'](frame);
 });
 
-EM_JS(void, send_quick_actions, (bool cast, bool fire, bool can_throw, bool commanding,
+EM_JS(void, send_quick_actions, (bool cast, bool fire, const char *cast_unavailable,
+        const char *fire_unavailable, bool commanding,
         bool can_steal, bool can_reshape, bool can_move_house, const char *repeat), {
     Module['worldQuickActions'] = {
-        cast: !!cast, fire: !!fire, throw: !!can_throw, commanding: !!commanding,
+        cast: !!cast, fire: !!fire, commanding: !!commanding,
+        castUnavailable: cast_unavailable ? UTF8ToString(cast_unavailable) : "",
+        fireUnavailable: fire_unavailable ? UTF8ToString(fire_unavailable) : "",
         canSteal: !!can_steal, canReshape: !!can_reshape, canMoveHouse: !!can_move_house,
         repeat: repeat ? UTF8ToString(repeat) : "",
     };
@@ -1502,7 +1505,18 @@ static bool can_move_house(void)
 
 static void publish_quick_actions(void)
 {
-    send_quick_actions(can_cast_at_target(), can_fire_at_target(), can_throw_at_target(),
+    int locations = USE_INVEN | USE_FLOOR;
+    bool cast = has_action_item(obj_can_cast_from, locations);
+    bool can_revert_to_cast = player_is_shapechanged(player) &&
+        has_action_item(book_regains_spell_after_reverting, locations);
+    const char *cast_unavailable = !cast && can_revert_to_cast ? "Return to normal" : NULL;
+    const char *fire_unavailable = player_is_shapechanged(player) ? "Return to normal" : NULL;
+    if (player->timed[TMD_BLIND] || no_light(player)) {
+        cast_unavailable = "You cannot see!";
+    } else if (player->timed[TMD_CONFUSED]) {
+        cast_unavailable = "You are too confused!";
+    }
+    send_quick_actions(cast || can_revert_to_cast, can_fire_at_target(), cast_unavailable, fire_unavailable,
         player->timed[TMD_COMMAND] != 0, player_has(player, PF_STEAL), can_change_shape(), can_move_house(),
         web_repeat_label());
 }
@@ -1989,7 +2003,8 @@ static unsigned player_map_actions(struct loc grid, int object_count)
     if (light && !of_has(light->flags, OF_NO_FUEL) && light->timeout < LOW_LIGHT_FUEL &&
             player_can_refuel(player, false) && has_action_item(obj_can_refill, supplies))
         actions |= 1U << MAP_REFILL;
-    else if ((!light || (!of_has(light->flags, OF_NO_FUEL) && !light->timeout)) &&
+    else if (!player_has(player, PF_UNLIGHT) && player->state.cur_light <= 0 &&
+            (!light || (!of_has(light->flags, OF_NO_FUEL) && !light->timeout)) &&
             has_action_item(web_can_equip_light, supplies))
         actions |= 1U << MAP_EQUIP_LIGHT;
     if (object_count) {
@@ -2198,7 +2213,8 @@ static void describe_map_actions(int x, int y, int direction, unsigned enabled)
         if (!(enabled & (1U << code))) continue;
         cmd_code command = map_action_commands[code];
         int key = code == MAP_REST ? 'R' : command != CMD_NULL ? cmd_lookup_key(command, keymap) : 0;
-        const char *label = map_action_labels[code];
+        const char *label = code == MAP_CHANGE_SHAPE && player_is_shapechanged(player) ?
+            "Return to normal" : map_action_labels[code];
         char path[160];
         struct loc grid = web_map_grid(x, y);
         if ((code == MAP_GO_UP || code == MAP_GO_DOWN) && square_ispath(player->cave, grid)) {
