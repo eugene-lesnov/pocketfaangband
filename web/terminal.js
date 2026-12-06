@@ -1368,7 +1368,7 @@ function updateDirectionPad(disabled, choosing, stopVisible, showKeyboard) {
     const usingPad = !openPanel && (command || selectable);
     const showPad = !choosing && !(command && showKeyboard) &&
         (usingPad || (playingGame && main.classList.contains("in-world")));
-    setActions(directionPad, showPad, disabled || !usingPad || stopVisible);
+    setActions(directionPad, showPad, disabled || !usingPad || stopVisible || !!context.monsterSpell);
     directionPad.classList.toggle("run-direction", mode === "run-direction");
     directionPad.classList.toggle("look-controls", !!isLooking());
     const commanding = command && world?.quickActions?.commanding;
@@ -1547,7 +1547,7 @@ function updateTargetControls(disabled, targetingWithPad) {
         updateKeyButton(nearest, label);
         nearest.setAttribute("aria-label", `${label} target`);
     }
-    setActions(retarget, targetingWithPad && aiming, disabled);
+    setActions(retarget, targetingWithPad && aiming && !context.monsterSpell, disabled);
     setActions(targetActions, targetingWithPad && selecting, disabled);
     setActions(confirmTarget, targetingWithPad && selecting, disabled || !context.canSelect);
     if (selecting) updateKeyButton(confirmTarget, targetActionLabel());
@@ -1744,7 +1744,8 @@ function updatePrompt() {
             const action = prepared ? `${prepared.name}${prepared.mana >= 0 ? ` · Mana ${prepared.mana}` : ""}` : context.verb;
             const target = context.current ?
                 `${context.selecting ? "Select target: " : ""}${context.targetDescription}` :
-                preferences.fastAim ? "Choose a direction or tap a monster." : "Choose a direction or select a target.";
+                context.monsterSpell ? (context.targetCount ? "Select a target monster." : "No Available Target.") :
+                    preferences.fastAim ? "Choose a direction or tap a monster." : "Choose a direction or select a target.";
             text = `${action}\n${target}`;
         }
     }

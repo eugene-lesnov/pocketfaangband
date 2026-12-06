@@ -71,6 +71,7 @@ static const struct web_text_entry *text_entry;
 static const char *cast_warning;
 static cmd_code direction_command;
 static struct command *aim_command;
+static struct monster *aim_caster;
 static bool pace_map_route;
 static bool background_save;
 static bool checkpoint_dirty;
@@ -306,9 +307,10 @@ cmd_code web_set_direction_command(cmd_code code)
     return previous;
 }
 
-EM_JS(void, set_aim_options, (bool current, bool nearest, bool selecting, int target_count,
+EM_JS(void, set_aim_options, (bool current, bool nearest, bool selecting, bool monster_spell, int target_count,
         int x, int y, const int *path, int length, const char *description), {
     Module['inputContext'] = { current: !!current, nearest: !!nearest, selecting: !!selecting,
+        monsterSpell: !!monster_spell,
         targetCount: target_count, target: current ? { x, y } : undefined,
         aimPath: length ? HEAP32.slice(path >>> 2, (path >>> 2) + length) : undefined,
         targetDescription: UTF8ToString(description), prepared: Module['aimCommand'] };
@@ -1807,18 +1809,32 @@ struct loc web_direction_grid(int x, int y)
         Term->offset_y + (y - ROW_MAP) / tile_height);
 }
 
+static bool aim_target_allowed(const struct monster *mon)
+{
+    return mon && mon != aim_caster;
+}
+
 static bool has_aim_target(void)
 {
     for (int i = 1; i < cave_monster_max(cave); i++) {
         struct monster *mon = cave_monster(cave, i);
-        if (square_in_bounds_fully(cave, mon->grid) && target_able(mon)) return true;
+        if (square_in_bounds_fully(cave, mon->grid) && target_able(mon) && aim_target_allowed(mon)) return true;
     }
     return false;
 }
 
+static int compare_caster_distance(const void *a, const void *b)
+{
+    return distance(aim_caster->grid, *(const struct loc *)a) -
+        distance(aim_caster->grid, *(const struct loc *)b);
+}
+
 static struct point_set *aim_targets(void)
 {
-    return target_get_monsters(TARGET_KILL, NULL, !web_has_overhead_map());
+    struct point_set *targets = target_get_monsters(TARGET_KILL, aim_target_allowed, !web_has_overhead_map());
+    if (aim_caster)
+        sort(targets->pts, point_set_size(targets), sizeof(*targets->pts), compare_caster_distance);
+    return targets;
 }
 
 void web_set_aim_options(bool selecting, struct loc location)
@@ -1835,7 +1851,8 @@ void web_set_aim_options(bool selecting, struct loc location)
     int path_cells[z_info->max_range];
     if (current) {
         struct loc path[z_info->max_range];
-        int count = project_path(cave, path, z_info->max_range, player->grid, grid, PROJECT_INFO);
+        struct loc origin = aim_caster ? aim_caster->grid : player->grid;
+        int count = project_path(cave, path, z_info->max_range, origin, grid, PROJECT_INFO);
         for (int i = 0; i < count; i++) {
             int x = origin_x + (path[i].x - map->offset_x) * tile_width;
             int y = origin_y + (path[i].y - map->offset_y) * tile_height;
@@ -1852,7 +1869,7 @@ void web_set_aim_options(bool selecting, struct loc location)
     struct point_set *targets = aim_targets();
     int target_count = point_set_size(targets);
     point_set_dispose(targets);
-    set_aim_options(current, target_count > 0 || (!overhead && has_aim_target()), selecting, target_count,
+    set_aim_options(current, target_count > 0 || (!overhead && has_aim_target()), selecting, aim_caster != NULL, target_count,
         origin_x + (grid.x - map->offset_x) * tile_width,
         origin_y + (grid.y - map->offset_y) * tile_height, path_cells, path_count, description);
 }
@@ -1861,8 +1878,9 @@ static bool aim_at_grid(struct loc grid, struct loc *location)
 {
     if (!square_in_bounds_fully(cave, grid)) return false;
     struct monster *mon = square_monster(cave, grid);
-    if (!target_able(mon)) {
-        *location = grid;
+    if (!target_able(mon) || !aim_target_allowed(mon)) {
+        *location = aim_caster ? loc(0, 0) : grid;
+        if (aim_caster) target_set_monster(NULL);
         return false;
     }
     target_set_monster(mon);
@@ -1910,6 +1928,48 @@ void web_move_aim(int direction, struct loc *location)
     if (grid.x < map->offset_x || grid.x >= map->offset_x + width ||
             grid.y < map->offset_y || grid.y >= map->offset_y + height) return;
     aim_at_grid(grid, location);
+}
+
+bool web_get_monster_aim_dir(int *dir)
+{
+    enum web_input_mode previous_mode = web_set_input_mode(WEB_INPUT_AIM);
+    cmd_code previous_command = web_set_direction_command(CMD_CAST);
+    struct loc location = loc(0, 0);
+    bool selected = false;
+    aim_caster = get_commanded_monster();
+    target_set_monster(NULL);
+    set_aim_command("Cast a monster spell", -1);
+    while (!selected) {
+        ui_event event;
+        web_set_aim_options(true, location);
+        if (!get_com_ex("Select a target monster.", &event)) break;
+        if (event.type == EVT_WEB_AIM_CELL) {
+            bool aimed = web_aim_at_cell(event.mouse.x, event.mouse.y, &location);
+            selected = aimed && event.mouse.button == 1;
+        } else if (event.type == EVT_KBRD) {
+            switch (event.key.code) {
+                case '-': web_cycle_aim(-1, &location); break;
+                case '+':
+                case '*': web_cycle_aim(1, &location); break;
+                case '\'':
+                    target_set_monster(NULL);
+                    selected = web_cycle_aim(1, &location);
+                    break;
+                case 't':
+                case '5':
+                case '0':
+                case '.': selected = target_okay() && aim_target_allowed(target_get_monster()); break;
+                default: bell(); break;
+            }
+        }
+    }
+    if (selected) *dir = DIR_TARGET;
+    else target_set_monster(NULL);
+    aim_caster = NULL;
+    set_aim_command(NULL, -1);
+    web_set_direction_command(previous_command);
+    web_set_input_mode(previous_mode);
+    return selected;
 }
 
 enum web_map_action {

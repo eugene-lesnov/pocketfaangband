@@ -798,12 +798,16 @@ index 626df6b..c015f7c 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2056,7 +2193,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2056,7 +2193,11 @@ void do_cmd_mon_command(struct command *cmd)
  
  			/* Choose a target monster */
++#ifdef __EMSCRIPTEN__
++			if (!web_get_monster_aim_dir(&dir)) return;
++#else
  			target_set_monster(NULL);
 -			get_aim_dir(&dir);
 +			if (!get_aim_dir(&dir)) return;
++#endif
  			t_mon = target_get_monster();
  			if (!t_mon) {
  				msg("No target monster selected!");
@@ -7398,7 +7402,7 @@ diff --git a/src/ui-input.h b/src/ui-input.h
 index 1182f0e..1602022 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,167 @@
+@@ -24,6 +24,168 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7450,6 +7454,7 @@ index 1182f0e..1602022 100644
 +bool web_cycle_aim(int step, struct loc *location);
 +bool web_aim_at_cell(int x, int y, struct loc *location);
 +void web_move_aim(int direction, struct loc *location);
++bool web_get_monster_aim_dir(int *dir);
 +void web_set_edit_value(const char *value, int cursor, bool initial);
 +int web_get_quantity(const char *prompt, int maximum);
 +void web_set_text_value(const char *value, size_t size, bool multiline, int x, int y);
