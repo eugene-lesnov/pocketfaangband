@@ -6255,15 +6255,16 @@ index 81ab222..8e26c63 100644
  
  /**
 diff --git a/src/ui-event.h b/src/ui-event.h
-index d805f11..9e6ff47 100644
+index d805f11..8c7a5c5 100644
 --- a/src/ui-event.h
 +++ b/src/ui-event.h
-@@ -39,6 +39,29 @@ typedef enum
+@@ -39,6 +39,30 @@ typedef enum
  	EVT_SWITCH	= 0x0080,	/* Menu switch */
  
  	EVT_DISCONNECT	= 0x0100,	/* UI is disconnecting */
 +#ifdef __EMSCRIPTEN__
 +	EVT_WEB_AIM_DIRECTION = 0x0400,
++	EVT_WEB_TRANSFER = 0x0800,
 +	EVT_WEB_SAVE	= 0x0200,
 +	EVT_WEB_TILES	= 0x1000,
 +	EVT_WEB_MENU_ROW = 0x2000,
@@ -6288,7 +6289,7 @@ index d805f11..9e6ff47 100644
  } ui_event_type;
  
  
-@@ -198,6 +221,14 @@ struct keypress {
+@@ -198,6 +222,14 @@ struct keypress {
  	uint8_t mods;
  };
  
@@ -6303,7 +6304,7 @@ index d805f11..9e6ff47 100644
  /**
   * Null keypress constant, for safe initializtion.
   */
-@@ -223,6 +254,9 @@ struct mouseclick {
+@@ -223,6 +255,9 @@ struct mouseclick {
   */
  typedef union {
  	ui_event_type type;
@@ -6313,7 +6314,7 @@ index d805f11..9e6ff47 100644
  	struct mouseclick mouse;
  	struct keypress key;
  } ui_event;
-@@ -259,7 +293,7 @@ void keypress_to_text(char *buf, size_t len, const struct keypress *src,
+@@ -259,7 +294,7 @@ void keypress_to_text(char *buf, size_t len, const struct keypress *src,
  /**
   * Convert a textual representation of keypresses into actual keypresses
   */
@@ -6323,7 +6324,7 @@ index d805f11..9e6ff47 100644
  /**
   * Convert a keypress into something the user can read (not designed to be used
 diff --git a/src/ui-game.c b/src/ui-game.c
-index e0133fd..2e940f3 100644
+index e0133fd..e701f32 100644
 --- a/src/ui-game.c
 +++ b/src/ui-game.c
 @@ -33,6 +33,7 @@
@@ -6482,12 +6483,13 @@ index e0133fd..2e940f3 100644
  	/* No living character loaded */
  	if (player->is_dead || new_game) {
  		character_generated = false;
-@@ -772,6 +825,34 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
+@@ -772,6 +825,35 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
  	mem_free(entries);
  }
  
 +#ifdef __EMSCRIPTEN__
 +extern bool web_delete_save_file(const char *path, const char *panic);
++extern bool web_transfer_save_file(const char *path, const char *user_directory);
 +
 +static void web_find_free_slot(char *path, size_t len)
 +{
@@ -6517,7 +6519,7 @@ index e0133fd..2e940f3 100644
  /**
   * Help play_game():  implement the savefile selection menu.
   *
-@@ -779,10 +860,16 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
+@@ -779,10 +861,16 @@ static void cleanup_savefile_selection_strings(char **entries, int count)
   * by an earlier one could not be loaded.
   * \param new_game points to a boolean.  The pointed to value at entry is not
   * used.  At exit *new_game will be true if the user selected to start a new
@@ -6529,14 +6531,14 @@ index e0133fd..2e940f3 100644
 +static bool select_savefile(bool retry, bool *new_game)
  {
 +#ifdef __EMSCRIPTEN__
-+	const int notify = EVT_WEB_DELETE | EVT_WEB_NEW_GAME;
++	const int notify = EVT_WEB_DELETE | EVT_WEB_NEW_GAME | EVT_WEB_TRANSFER;
 +#else
 +	const int notify = 0;
 +#endif
  	/* Build the list of selections. */
  	savefile_getter g = NULL;
  	/*
-@@ -882,6 +969,14 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -882,6 +970,14 @@ static void select_savefile(bool retry, bool *new_game)
  	menu_layout(m, &m_region);
  	m->cursor = default_entry;
  	m->flags |= MN_DBL_TAP;
@@ -6551,7 +6553,7 @@ index e0133fd..2e940f3 100644
  
  	screen_save();
  	prt("Select the save to use (movement keys and enter or mouse) or quit",
-@@ -889,11 +984,38 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -889,11 +985,50 @@ static void select_savefile(bool retry, bool *new_game)
  	prt("(escape or second mouse button).", 1, 0);
  	prt((retry) ? "The previously selected savefile was unusable." : "",
  		2, 0);
@@ -6561,6 +6563,18 @@ index e0133fd..2e940f3 100644
 +#ifdef __EMSCRIPTEN__
 +		if (selection.type == EVT_SELECT) {
 +			m->cursor += first_save;
++		} else if (selection.type == EVT_WEB_TRANSFER) {
++			int row = selection.key.code;
++			char path[sizeof(savefile)];
++			if (row == -1) {
++				web_find_free_slot(path, sizeof(path));
++			} else if (row >= 0 && row < count - first_save) {
++				path_build(path, sizeof(path), ANGBAND_DIR_SAVE,
++					names[row + first_save]);
++			} else {
++				continue;
++			}
++			if (!web_transfer_save_file(path, ANGBAND_DIR_USER)) continue;
 +		} else if (selection.type == EVT_WEB_DELETE) {
 +			int row = selection.key.code;
 +			if (row < 0 || row >= count - first_save ||
@@ -6591,9 +6605,16 @@ index e0133fd..2e940f3 100644
  			*new_game = true;
  		} else {
  			*new_game = false;
-@@ -908,8 +1030,14 @@ static void select_savefile(bool retry, bool *new_game)
+@@ -907,9 +1042,21 @@ static void select_savefile(bool retry, bool *new_game)
+ 	cleanup_savefile_selection_strings(names, count);
  	cleanup_savefile_selection_strings(entries, count);
  
++#ifdef __EMSCRIPTEN__
++	if (selection.type == EVT_WEB_TRANSFER) {
++		web_finish_run(false);
++		quit(NULL);
++	}
++#endif
  	if (selection.type == EVT_ESCAPE) {
 +#ifdef __EMSCRIPTEN__
 +		web_show_splash(false);
@@ -6606,7 +6627,7 @@ index e0133fd..2e940f3 100644
  }
  
  /**
-@@ -924,6 +1052,12 @@ void play_game(enum game_mode_type mode)
+@@ -924,6 +1071,12 @@ void play_game(enum game_mode_type mode)
  		switch (mode) {
  		case GAME_LOAD:
  		case GAME_NEW:
@@ -6619,7 +6640,7 @@ index e0133fd..2e940f3 100644
  			if (!start_game(mode == GAME_NEW)) {
  				quit("Broken savefile");
  			}
-@@ -934,7 +1068,9 @@ void play_game(enum game_mode_type mode)
+@@ -934,7 +1087,9 @@ void play_game(enum game_mode_type mode)
  				bool new_game = false, retry = false;
  
  				while (1) {
@@ -6630,7 +6651,7 @@ index e0133fd..2e940f3 100644
  					if (start_game(new_game)) {
  						break;
  					}
-@@ -955,11 +1091,22 @@ void play_game(enum game_mode_type mode)
+@@ -955,11 +1110,22 @@ void play_game(enum game_mode_type mode)
  			pre_turn_refresh();
  			cmd_get_hook(CTX_GAME);
  			run_game_loop();
@@ -6653,7 +6674,7 @@ index e0133fd..2e940f3 100644
  		if (!play_again) break;
  
  		cleanup_angband();
-@@ -1024,6 +1171,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
+@@ -1024,6 +1190,19 @@ bool savefile_name_already_used(const char *fname, bool make_safe,
  	return result;
  }
  
@@ -6673,7 +6694,7 @@ index e0133fd..2e940f3 100644
  /**
   * Save the game.
   */
-@@ -1048,7 +1208,7 @@ bool save_game_checked(void)
+@@ -1048,7 +1227,7 @@ bool save_game_checked(void)
  	disturb(player);
  
  	/* Clear messages */
@@ -6682,7 +6703,7 @@ index e0133fd..2e940f3 100644
  
  	/* Handle stuff */
  	handle_stuff(player);
-@@ -1062,18 +1222,6 @@ bool save_game_checked(void)
+@@ -1062,18 +1241,6 @@ bool save_game_checked(void)
  	/* The player is not dead */
  	my_strcpy(player->died_from, "(saved)", sizeof(player->died_from));
  
@@ -6701,7 +6722,7 @@ index e0133fd..2e940f3 100644
  	/* Save the window prefs */
  	path_build(path, sizeof(path), ANGBAND_DIR_USER, "window.prf");
  	if (!prefs_save(path, option_dump, "Dump window settings"))
-@@ -1082,11 +1230,22 @@ bool save_game_checked(void)
+@@ -1082,11 +1249,22 @@ bool save_game_checked(void)
  	/* Refresh */
  	Term_fresh();
  
@@ -6725,7 +6746,7 @@ index e0133fd..2e940f3 100644
  
  	/* Refresh */
  	Term_fresh();
-@@ -1104,10 +1263,8 @@ bool save_game_checked(void)
+@@ -1104,10 +1282,8 @@ bool save_game_checked(void)
   * \param prompt_failed_save If true, prompt the user to retry if saving fails.
   * Otherwise, no prompt is issued.
   *
@@ -6738,7 +6759,7 @@ index e0133fd..2e940f3 100644
   */
  void close_game(bool prompt_failed_save)
  {
-@@ -1137,19 +1294,28 @@ void close_game(bool prompt_failed_save)
+@@ -1137,19 +1313,28 @@ void close_game(bool prompt_failed_save)
  	/* Handle death or life */
  	if (player->is_dead) {
  		death_knowledge(player);
@@ -6769,7 +6790,7 @@ index e0133fd..2e940f3 100644
  	} else {
  		/* Save the game */
  		while (prompting && !save_game_checked()) {
-@@ -1159,6 +1325,10 @@ void close_game(bool prompt_failed_save)
+@@ -1159,6 +1344,10 @@ void close_game(bool prompt_failed_save)
  			}
  		}
  
@@ -6780,7 +6801,7 @@ index e0133fd..2e940f3 100644
  		if (Term->mapped_flag && !terms_disconnecting) {
  			struct keypress ch;
  
-@@ -1167,6 +1337,7 @@ void close_game(bool prompt_failed_save)
+@@ -1167,6 +1356,7 @@ void close_game(bool prompt_failed_save)
  			if (ch.code != ESCAPE)
  				predict_score(false);
  		}
@@ -12260,3 +12281,72 @@ index 7c0ed40..a649174 100644
  	if (player->is_dead && cheat_death) {
  			player->is_dead = false;
  			player->chp = player->mhp;
+diff --git a/src/mon-init.c b/src/mon-init.c
+index e544a13..947628e 100644
+--- a/src/mon-init.c
++++ b/src/mon-init.c
+@@ -2607,9 +2607,16 @@ struct file_parser pit_parser = {
+  * Initialize monster lore
+  * ------------------------------------------------------------------------ */
+ 
++#ifdef __EMSCRIPTEN__
++extern bool web_validating_import(void);
++#endif
++
+ static enum parser_error parse_lore_name(struct parser *p) {
+ 	struct monster_race *race = lookup_monster(parser_getstr(p, "name"));
+ 	struct monster_lore *l = NULL;
++#ifdef __EMSCRIPTEN__
++	if (!race && web_validating_import()) return PARSE_ERROR_INVALID_MONSTER;
++#endif
+ 
+ 	/* Only set lore if we have a race, to allow for non-existent monsters */
+ 	if (race) {
+@@ -2706,7 +2713,15 @@ static enum parser_error parse_lore_flags(struct parser *p) {
+ 	flags = string_make(parser_getstr(p, "flags"));
+ 	s = strtok(flags, " |");
+ 	while (s) {
+-		(void) grab_flag(l->flags, RF_SIZE, r_info_flags, s);
++		int error = grab_flag(l->flags, RF_SIZE, r_info_flags, s);
++#ifdef __EMSCRIPTEN__
++		if (error && web_validating_import()) {
++			mem_free(flags);
++			return PARSE_ERROR_INVALID_FLAG;
++		}
++#else
++		(void)error;
++#endif
+ 		s = strtok(NULL, " |");
+ 	}
+ 
+@@ -2725,7 +2740,15 @@ static enum parser_error parse_lore_spells(struct parser *p) {
+ 	flags = string_make(parser_getstr(p, "spells"));
+ 	s = strtok(flags, " |");
+ 	while (s) {
+-		(void) grab_flag(l->spell_flags, RSF_SIZE, r_info_spell_flags, s);
++		int error = grab_flag(l->spell_flags, RSF_SIZE, r_info_spell_flags, s);
++#ifdef __EMSCRIPTEN__
++		if (error && web_validating_import()) {
++			mem_free(flags);
++			return PARSE_ERROR_INVALID_FLAG;
++		}
++#else
++		(void)error;
++#endif
+ 		s = strtok(NULL, " |");
+ 	}
+ 
+@@ -2921,7 +2944,12 @@ static struct parser *init_parse_lore(void) {
+ 
+ static errr run_parse_lore(struct parser *p) {
+ 	/* Failure is always an option */
+-	if (parse_file(p, "lore")) {
++	errr error = parse_file(p, "lore");
++#ifdef __EMSCRIPTEN__
++	if (error && error != PARSE_ERROR_NO_FILE_FOUND && web_validating_import())
++		return error;
++#endif
++	if (error) {
+ 		event_signal_message(EVENT_INITSTATUS, 0, "No monster lore file found");
+ 	}
+ 	return PARSE_ERROR_NONE;
