@@ -320,34 +320,30 @@ EM_JS(void, set_aim_options, (bool current, bool nearest, bool selecting, bool m
         targetDescription: UTF8ToString(description), canInspect: !!can_inspect, prepared: Module['aimCommand'] };
 });
 
-EM_JS(void, set_aim_command, (const char *name, int mana, int available, const char *warning), {
-    Module['aimCommand'] = name ? { name: UTF8ToString(name), mana, available,
-        warning: warning ? UTF8ToString(warning) : undefined } : undefined;
+EM_JS(void, set_aim_command, (const char *name, int mana), {
+    Module['aimCommand'] = name ? { name: UTF8ToString(name), mana } : undefined;
 });
 
 void web_set_aim_command(struct command *cmd)
 {
     char name[192];
-    char warning[256] = "";
     int mana = -1, index;
     struct object *obj;
     aim_command = cmd;
     if (!cmd) {
-        set_aim_command(NULL, -1, 0, NULL);
+        set_aim_command(NULL, -1);
         return;
     }
     if (cmd->code == CMD_CAST && cmd_get_arg_choice(cmd, "spell", &index) == CMD_OK) {
         const struct class_spell *spell = spell_by_index(player, index);
         my_strcpy(name, spell->name, sizeof(name));
         mana = spell->smana;
-        if (mana > player->csp) strnfmt(warning, sizeof(warning),
-            "You do not have enough mana to %s this %s.", spell->realm->verb, spell->realm->spell_noun);
     } else if (cmd_get_arg_item(cmd, "item", &obj) == CMD_OK && obj) {
         object_desc(name, sizeof(name), obj, ODESC_PREFIX | ODESC_FULL, player);
     } else {
         my_strcpy(name, cmd_verb(cmd->code), sizeof(name));
     }
-    set_aim_command(name, mana, player->csp, warning[0] ? warning : NULL);
+    set_aim_command(name, mana);
 }
 
 void web_mark_nearest_fire(void)
@@ -1982,7 +1978,7 @@ bool web_get_monster_aim_dir(int *dir)
     bool selected = false;
     aim_caster = get_commanded_monster();
     target_set_monster(NULL);
-    set_aim_command("Cast a monster spell", -1, 0, NULL);
+    set_aim_command("Cast a monster spell", -1);
     while (!selected) {
         ui_event event;
         web_set_aim_options(true, location);
@@ -2015,7 +2011,7 @@ bool web_get_monster_aim_dir(int *dir)
     if (selected) *dir = DIR_TARGET;
     else target_set_monster(NULL);
     aim_caster = NULL;
-    set_aim_command(NULL, -1, 0, NULL);
+    set_aim_command(NULL, -1);
     web_set_direction_command(previous_command);
     web_set_input_mode(previous_mode);
     return selected;
@@ -2697,8 +2693,6 @@ EM_JS(void, request_input, (const char *mode, int x, int y, int width, int heigh
     if (warning) context.castWarning = UTF8ToString(warning);
     if (["confirm", "aim", "target", "direction"].includes(modeName) && Module['aimCommand']) {
         context.prepared = Module['aimCommand'];
-        context.castWarning = context.prepared.warning;
-        if (modeName === "confirm" && context.castWarning) context.confirmAction = "Cast anyway";
     }
     if (verb) context.verb = UTF8ToString(verb);
     if (playing && modeName !== "more") context.actionMessages = Module['actionMessages'];
