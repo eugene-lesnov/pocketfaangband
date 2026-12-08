@@ -23,6 +23,8 @@ const transferStatus = document.querySelector("#save-transfer-status");
 const importSaveDialog = document.querySelector("#import-save-dialog");
 const importSaveForm = document.querySelector("#import-save-form");
 const importSaveFile = document.querySelector("#import-save-file");
+const chooseImportSave = document.querySelector("#choose-import-save");
+const importSaveFilename = document.querySelector("#import-save-filename");
 const importSaveStatus = document.querySelector("#import-save-status");
 const cancelImportSave = document.querySelector("#cancel-import-save");
 const confirmImportSave = document.querySelector("#confirm-import-save");
@@ -1884,7 +1886,7 @@ deleteSaveDialog.addEventListener("close", () => {
 
 function setImportPending(pending) {
     importingSave = pending;
-    for (const control of [importSaveFile, cancelImportSave]) control.disabled = pending;
+    for (const control of [importSaveFile, chooseImportSave, cancelImportSave]) control.disabled = pending;
     confirmImportSave.disabled = pending || !importReady;
 }
 
@@ -1899,6 +1901,7 @@ async function previewImport() {
     setImportPending(false);
     importSaveStatus.classList.remove("error");
     const file = importSaveFile.files[0];
+    importSaveFilename.textContent = file?.name || "";
     importSaveStatus.textContent = file ? "Reading save…" : "";
     if (!file) return;
     try {
@@ -1912,6 +1915,7 @@ async function previewImport() {
     }
 }
 
+chooseImportSave.addEventListener("click", () => importSaveFile.click());
 importSaveFile.addEventListener("change", previewImport);
 importSaveDialog.addEventListener("close", () => { importPreviewVersion++; importReady = false; });
 importSaveDialog.addEventListener("cancel", (event) => {
@@ -3477,6 +3481,7 @@ main.addEventListener("click", (event) => {
         if (mode !== "save-slots" || request === undefined) return;
         importRequest = request;
         importSaveForm.reset();
+        importSaveFilename.textContent = "";
         importReady = false;
         importSaveStatus.textContent = "";
         importSaveStatus.classList.remove("error");
