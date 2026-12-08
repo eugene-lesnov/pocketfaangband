@@ -812,7 +812,7 @@ index 626df6b..c015f7c 100644
  			if (!t_mon) {
  				msg("No target monster selected!");
 diff --git a/src/cmd-core.c b/src/cmd-core.c
-index 19c9629..fb08318 100644
+index 19c9629..58183e3 100644
 --- a/src/cmd-core.c
 +++ b/src/cmd-core.c
 @@ -35,6 +35,9 @@
@@ -959,7 +959,7 @@ index 19c9629..fb08318 100644
  		cmd_set_arg_target(cmd, arg, *target);
  		return CMD_OK;
  	}
-@@ -1119,7 +1185,18 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
+@@ -1119,7 +1185,22 @@ int cmd_get_quantity(struct command *cmd, const char *arg, int *amt, int max)
  	if (cmd_get_arg_number(cmd, arg, amt) == CMD_OK)
  		return CMD_OK;
  
@@ -971,11 +971,15 @@ index 19c9629..fb08318 100644
 +	if (cmd->code == CMD_DROP && cmd_get_arg_item(cmd, "item", &item) == CMD_OK) {
 +		char name[512];
 +		object_desc(name, sizeof(name), item, ODESC_FULL, player);
-+		strnfmt(title, sizeof(title), "Drop %s? (0-%d, *=all)", name, max);
++		strnfmt(title, sizeof(title), "Drop %s?", name);
 +		prompt = title;
 +	}
++	web_set_quantity_action(cmd->code == CMD_DROP ? "Drop" : NULL);
 +#endif
 +	*amt = get_quantity(prompt, max);
++#ifdef __EMSCRIPTEN__
++	web_set_quantity_action(NULL);
++#endif
  	if (*amt > 0) {
  		cmd_set_arg_number(cmd, arg, *amt);
  		return CMD_OK;
@@ -1038,7 +1042,7 @@ index b79386f..a53fcc6 100644
 +	msg("This is day %d. The time is %s.", (int)(turn / (10L * z_info->day_length)) + 1, time);
  }
 diff --git a/src/cmd-obj.c b/src/cmd-obj.c
-index 33ba820..1b5e8c3 100644
+index 33ba820..b4f2cd1 100644
 --- a/src/cmd-obj.c
 +++ b/src/cmd-obj.c
 @@ -40,6 +40,9 @@
@@ -1141,7 +1145,7 @@ index 33ba820..1b5e8c3 100644
 +#ifdef __EMSCRIPTEN__
 +		char message[1024];
 +		strnfmt(message, sizeof(message), warning, verb, noun);
-+		if (!web_confirm_cast(message, prompt)) return;
++		if (!web_confirm_cast(cmd, message, prompt)) return;
 +#else
 +		if (!get_check(prompt)) return;
 +#endif
@@ -1715,10 +1719,19 @@ index 2cecddd..51a5297 100644
  		/* Play the game */
  		play_game((select_game) ?
 diff --git a/src/message.c b/src/message.c
-index 70e93e6..01397c0 100644
+index 70e93e6..63e3e70 100644
 --- a/src/message.c
 +++ b/src/message.c
-@@ -109,6 +109,17 @@ uint16_t messages_num(void)
+@@ -41,6 +41,8 @@ typedef struct _message_t
+ 	struct _message_t *older;
+ 	uint16_t type;
+ 	uint16_t count;
++	int32_t turn;
++	bool summary;
+ } message_t;
+ 
+ typedef struct _msgcolor_t
+@@ -109,6 +111,17 @@ uint16_t messages_num(void)
  	return messages->count;
  }
  
@@ -1728,7 +1741,7 @@ index 70e93e6..01397c0 100644
 +	const message_t *message = oldest_first ? messages->tail : messages->head;
 +
 +	while (message) {
-+		visit(message->str, message->count, message->type);
++		visit(message->str, message->count, message->type, message->turn, message->summary);
 +		message = oldest_first ? message->newer : message->older;
 +	}
 +}
@@ -1736,22 +1749,55 @@ index 70e93e6..01397c0 100644
  /**
   * ------------------------------------------------------------------------
   * Functions for individual messages
+@@ -124,9 +137,11 @@ uint16_t messages_num(void)
+ void message_add(const char *str, uint16_t type)
+ {
+ 	message_t *m;
++	int32_t turn = player && player->upkeep && player->upkeep->playing ? player->total_energy / 100 : -1;
+ 
+ 	if (messages->head &&
+ 	    messages->head->type == type &&
++	    messages->head->turn == turn &&
+ 	    streq(messages->head->str, str) &&
+ 	    messages->head->count != (uint16_t)-1) {
+ 		messages->head->count++;
+@@ -137,6 +152,7 @@ void message_add(const char *str, uint16_t type)
+ 	m->str = string_make(str);
+ 	m->type = type;
+ 	m->count = 1;
++	m->turn = turn;
+ 	m->older = messages->head;
+ 
+ 	if (messages->head)
+@@ -159,6 +175,11 @@ void message_add(const char *str, uint16_t type)
+ 	}
+ }
+ 
++void message_mark_summary(void)
++{
++	if (messages->head) messages->head->summary = true;
++}
++
+ /**
+  * Returns the message of age `age`.
+  */
 diff --git a/src/message.h b/src/message.h
-index f10bf7d..01f06bc 100644
+index f10bf7d..f7b4731 100644
 --- a/src/message.h
 +++ b/src/message.h
-@@ -41,10 +41,14 @@ enum {
+@@ -41,10 +41,15 @@ enum {
  };
  
  
 +enum message_order { MESSAGE_OLDEST_FIRST, MESSAGE_NEWEST_FIRST };
-+typedef void (*message_visitor)(const char *text, uint16_t count, uint16_t type);
++typedef void (*message_visitor)(const char *text, uint16_t count, uint16_t type, int32_t turn, bool summary);
 +
  /* Functions */
  void messages_init(void);
  void messages_free(void);
  uint16_t messages_num(void);
 +void messages_foreach(enum message_order order, message_visitor visit);
++void message_mark_summary(void);
  void message_add(const char *str, uint16_t type);
  const char *message_str(uint16_t age);
  uint16_t message_count(uint16_t age);
@@ -3140,7 +3186,7 @@ index 8798c05..89ed1b4 100644
  	/*
  	 * Dispatch effects for transitions.  Use source_player() as the
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..48e4cac 100644
+index d64a083..f4135e1 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
 @@ -23,6 +23,7 @@
@@ -3201,6 +3247,15 @@ index d64a083..48e4cac 100644
  			msg("You angrily lash out at a nearby foe!");
  			py_attack(p, grid);
  			return true;
+@@ -941,7 +946,7 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
+ 		if (randint0(100) < chance) {
+ 			/* Hack - only permanent with high chance (no-mana casting) */
+ 			bool perm = (randint0(100) < chance / 2) && (chance >= 50);
+-			msg("You have damaged your health!");
++			msgt(MSG_DRAIN_STAT, "You have damaged your health!");
+ 			player_stat_dec(p, STAT_CON, perm);
+ 		}
+ 	}
 @@ -1010,7 +1015,14 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
  				strnfmt(dam_text, sizeof(dam_text),
  					" (%d)", dam);
@@ -6199,14 +6254,15 @@ index 81ab222..8e26c63 100644
  
  /**
 diff --git a/src/ui-event.h b/src/ui-event.h
-index d805f11..8d5dce6 100644
+index d805f11..9e6ff47 100644
 --- a/src/ui-event.h
 +++ b/src/ui-event.h
-@@ -39,6 +39,28 @@ typedef enum
+@@ -39,6 +39,29 @@ typedef enum
  	EVT_SWITCH	= 0x0080,	/* Menu switch */
  
  	EVT_DISCONNECT	= 0x0100,	/* UI is disconnecting */
 +#ifdef __EMSCRIPTEN__
++	EVT_WEB_AIM_DIRECTION = 0x0400,
 +	EVT_WEB_SAVE	= 0x0200,
 +	EVT_WEB_TILES	= 0x1000,
 +	EVT_WEB_MENU_ROW = 0x2000,
@@ -6231,7 +6287,7 @@ index d805f11..8d5dce6 100644
  } ui_event_type;
  
  
-@@ -198,6 +220,14 @@ struct keypress {
+@@ -198,6 +221,14 @@ struct keypress {
  	uint8_t mods;
  };
  
@@ -6246,7 +6302,7 @@ index d805f11..8d5dce6 100644
  /**
   * Null keypress constant, for safe initializtion.
   */
-@@ -223,6 +253,9 @@ struct mouseclick {
+@@ -223,6 +254,9 @@ struct mouseclick {
   */
  typedef union {
  	ui_event_type type;
@@ -6256,7 +6312,7 @@ index d805f11..8d5dce6 100644
  	struct mouseclick mouse;
  	struct keypress key;
  } ui_event;
-@@ -259,7 +292,7 @@ void keypress_to_text(char *buf, size_t len, const struct keypress *src,
+@@ -259,7 +293,7 @@ void keypress_to_text(char *buf, size_t len, const struct keypress *src,
  /**
   * Convert a textual representation of keypresses into actual keypresses
   */
@@ -6790,10 +6846,20 @@ index b689c40..4b9cb0e 100644
  
  
 diff --git a/src/ui-input.c b/src/ui-input.c
-index 516b0d7..9c8dc55 100644
+index 516b0d7..fab8605 100644
 --- a/src/ui-input.c
 +++ b/src/ui-input.c
-@@ -302,6 +302,9 @@ struct keypress inkey(void)
+@@ -22,6 +22,9 @@
+ #include "game-input.h"
+ #include "game-world.h"
+ #include "init.h"
++#ifdef __EMSCRIPTEN__
++#include "mon-lore.h"
++#endif
+ #include "obj-gear.h"
+ #include "obj-util.h"
+ #include "player-calcs.h"
+@@ -302,6 +305,9 @@ struct keypress inkey(void)
  			&& ke.type != EVT_MOUSE && ke.type != EVT_BUTTON
  			&& ke.type != EVT_DISCONNECT) {
  		ke = inkey_ex();
@@ -6803,20 +6869,21 @@ index 516b0d7..9c8dc55 100644
  	}
  
  	/* Make the event a keypress */
-@@ -335,7 +338,11 @@ ui_event inkey_m(void)
+@@ -335,7 +341,12 @@ ui_event inkey_m(void)
  	 */
  	while (ke.type != EVT_ESCAPE && ke.type != EVT_KBRD
  			&& ke.type != EVT_MOUSE && ke.type != EVT_BUTTON
 -			&& ke.type != EVT_DISCONNECT) {
 +			&& ke.type != EVT_DISCONNECT
 +#ifdef __EMSCRIPTEN__
-+			&& ke.type != EVT_WEB_AIM_CELL && ke.type != EVT_WEB_TARGET_CELL
++		   && ke.type != EVT_WEB_AIM_CELL && ke.type != EVT_WEB_TARGET_CELL
++		   && ke.type != EVT_WEB_AIM_DIRECTION
 +#endif
 +			) {
  		ke = inkey_ex();
  	}
  
-@@ -364,8 +371,22 @@ static void msg_flush(int x)
+@@ -364,8 +375,22 @@ static void msg_flush(int x)
  	/* Pause for response */
  	Term_putstr(x, 0, -1, a, "-more-");
  
@@ -6840,7 +6907,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Clear the line */
  	Term_erase(0, 0, Term->wid);
-@@ -471,6 +492,9 @@ void display_message(game_event_type unused, game_event_data *data, void *user)
+@@ -471,6 +496,9 @@ void display_message(game_event_type unused, game_event_data *data, void *user)
  
  	type = data->message.type;
  	msg = data->message.msg;
@@ -6850,7 +6917,7 @@ index 516b0d7..9c8dc55 100644
  
  	if (Term && type == MSG_BELL) {
  		Term_xtra(TERM_XTRA_NOISE, 0);
-@@ -480,6 +504,10 @@ void display_message(game_event_type unused, game_event_data *data, void *user)
+@@ -480,6 +508,10 @@ void display_message(game_event_type unused, game_event_data *data, void *user)
  	if (!msg || !Term || !character_generated)
  		return;
  
@@ -6861,7 +6928,7 @@ index 516b0d7..9c8dc55 100644
  	/* Obtain the size */
  	(void)Term_get_size(&w, &h);
  
-@@ -578,11 +606,29 @@ void bell_message(game_event_type unused, game_event_data *data, void *user)
+@@ -578,11 +610,29 @@ void bell_message(game_event_type unused, game_event_data *data, void *user)
  	player->upkeep->redraw |= PR_MESSAGE;
  }
  
@@ -6891,7 +6958,7 @@ index 516b0d7..9c8dc55 100644
  	/* Reset */
  	if (!msg_flag) message_column = 0;
  
-@@ -869,7 +915,31 @@ bool askfor_aux(char *buf, size_t len, bool (*keypress_h)(char *, size_t, size_t
+@@ -869,7 +919,31 @@ bool askfor_aux(char *buf, size_t len, bool (*keypress_h)(char *, size_t, size_t
  		Term_gotoxy(x + k, y);
  
  		/* Get a key */
@@ -6923,7 +6990,7 @@ index 516b0d7..9c8dc55 100644
  
  		/* Let the keypress handler deal with the keypress */
  		done = keypress_h(buf, len, &k, &nul, ch, firsttime);
-@@ -962,8 +1032,32 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -962,8 +1036,32 @@ bool askfor_aux_ext(char *buf, size_t len,
  		/* Place cursor */
  		Term_gotoxy(x + k, y);
  
@@ -6956,7 +7023,7 @@ index 516b0d7..9c8dc55 100644
  
  		/* Pass on to the appropriate handler. */
  		if (in.type == EVT_KBRD) {
-@@ -1119,7 +1213,7 @@ bool get_character_name(char *buf, size_t buflen)
+@@ -1119,7 +1217,7 @@ bool get_character_name(char *buf, size_t buflen)
  	bool res;
  
  	/* Paranoia */
@@ -6965,7 +7032,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Display prompt */
  	prt("Enter a name for your character (* for a random name): ", 0, 0);
-@@ -1128,7 +1222,20 @@ bool get_character_name(char *buf, size_t buflen)
+@@ -1128,7 +1226,20 @@ bool get_character_name(char *buf, size_t buflen)
  	my_strcpy(buf, player->full_name, buflen);
  
  	/* Ask the user for a string */
@@ -6986,7 +7053,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Clear prompt */
  	prt("", 0, 0);
-@@ -1155,13 +1262,19 @@ static bool textui_get_string(const char *prompt, char *buf, size_t len)
+@@ -1155,13 +1266,19 @@ static bool textui_get_string(const char *prompt, char *buf, size_t len)
  	bool res;
  
  	/* Paranoia */
@@ -7007,7 +7074,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Clear prompt */
  	prt("", 0, 0);
-@@ -1175,14 +1288,13 @@ static bool textui_get_string(const char *prompt, char *buf, size_t len)
+@@ -1175,14 +1292,13 @@ static bool textui_get_string(const char *prompt, char *buf, size_t len)
  /**
   * Request a "quantity" from the user
   */
@@ -7023,7 +7090,7 @@ index 516b0d7..9c8dc55 100644
  
  		/* Build a prompt if needed */
  		if (!prompt) {
-@@ -1193,17 +1305,22 @@ static int textui_get_quantity(const char *prompt, int max)
+@@ -1193,17 +1309,22 @@ static int textui_get_quantity(const char *prompt, int max)
  			prompt = tmp;
  		}
  
@@ -7047,7 +7114,7 @@ index 516b0d7..9c8dc55 100644
  	}
  
  	/* Enforce the maximum */
-@@ -1216,6 +1333,12 @@ static int textui_get_quantity(const char *prompt, int max)
+@@ -1216,6 +1337,12 @@ static int textui_get_quantity(const char *prompt, int max)
  	return (amt);
  }
  
@@ -7060,7 +7127,7 @@ index 516b0d7..9c8dc55 100644
  
  /**
   * Verify something with the user
-@@ -1237,11 +1360,19 @@ static bool textui_get_check(const char *prompt)
+@@ -1237,11 +1364,19 @@ static bool textui_get_check(const char *prompt)
  	strnfmt(buf, 78, "%.70s[y/n] ", prompt);
  
  	/* Paranoia */
@@ -7081,7 +7148,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Erase the prompt */
  	prt("", 0, 0);
-@@ -1272,11 +1403,22 @@ static bool textui_get_check(const char *prompt)
+@@ -1272,11 +1407,22 @@ static bool textui_get_check(const char *prompt)
  char get_char(const char *prompt, const char *options, size_t len, char fallback)
  {
  	struct keypress key;
@@ -7105,7 +7172,7 @@ index 516b0d7..9c8dc55 100644
  	/* Build a "useful" prompt */
  	strnfmt(buf, 78, "%.70s[%s] ", prompt, options);
  
-@@ -1285,6 +1427,7 @@ char get_char(const char *prompt, const char *options, size_t len, char fallback
+@@ -1285,6 +1431,7 @@ char get_char(const char *prompt, const char *options, size_t len, char fallback
  
  	/* Get an acceptable answer */
  	key = inkey();
@@ -7113,7 +7180,7 @@ index 516b0d7..9c8dc55 100644
  
  	/* Lowercase answer if necessary */
  	if (key.code >= 'A' && key.code <= 'Z') key.code += 32;
-@@ -1393,13 +1536,27 @@ bool get_com_ex(const char *prompt, ui_event *command)
+@@ -1393,13 +1540,27 @@ bool get_com_ex(const char *prompt, ui_event *command)
  	ui_event ke;
  
  	/* Paranoia XXX XXX XXX */
@@ -7142,20 +7209,20 @@ index 516b0d7..9c8dc55 100644
  
  	/* Clear the prompt */
  	prt("", 0, 0);
-@@ -1409,7 +1566,11 @@ bool get_com_ex(const char *prompt, ui_event *command)
+@@ -1409,7 +1570,11 @@ bool get_com_ex(const char *prompt, ui_event *command)
  
  	/* Done */
  	if ((ke.type == EVT_KBRD && ke.key.code != ESCAPE) ||
 -		(ke.type == EVT_MOUSE))
 +		(ke.type == EVT_MOUSE)
 +#ifdef __EMSCRIPTEN__
-+		|| (ke.type == EVT_WEB_AIM_CELL)
++		|| (ke.type == EVT_WEB_AIM_CELL) || (ke.type == EVT_WEB_AIM_DIRECTION)
 +#endif
 +		)
  		return true;
  	else
  		return false;
-@@ -1443,6 +1604,15 @@ static int dir_transitions[10][10] =
+@@ -1443,6 +1608,15 @@ static int dir_transitions[10][10] =
  	/* 9-> */ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
  };
  
@@ -7171,7 +7238,7 @@ index 516b0d7..9c8dc55 100644
  /**
   * Request a "movement" direction (1,2,3,4,5(optional),6,7,8,9) from the user.
   *
-@@ -1468,7 +1638,7 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
+@@ -1468,7 +1642,7 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
  	/* Get a direction */
  	while (!dir) {
  		/* Paranoia*/
@@ -7180,7 +7247,7 @@ index 516b0d7..9c8dc55 100644
  
  		/* Get first keypress - the first test is to avoid displaying the
  		 * prompt for direction if there's already a keypress queued up
-@@ -1482,7 +1652,14 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
+@@ -1482,7 +1656,14 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
  				(ke.type == EVT_KBRD
  				&& !target_dir_allow(ke.key, allow_5, true))) {
  			prt("Direction or <click> (Escape to cancel)? ", 0, 0);
@@ -7195,7 +7262,7 @@ index 516b0d7..9c8dc55 100644
  		}
  
  		if (ke.type == EVT_ESCAPE || ke.type == EVT_DISCONNECT) {
-@@ -1493,12 +1670,22 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
+@@ -1493,12 +1674,22 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
  		}
  
  		/* Check mouse coordinates, or get keypresses until a dir is chosen */
@@ -7219,7 +7286,7 @@ index 516b0d7..9c8dc55 100644
  
  				dir = pathfind_direction_to(from, to);
  			} else if (ke.mouse.button == 2) {
-@@ -1534,10 +1721,10 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
+@@ -1534,10 +1725,10 @@ static bool textui_get_rep_dir(int *dp, bool allow_5)
  					dir = dir_transitions[dir][this_dir];
  				}
  
@@ -7232,18 +7299,25 @@ index 516b0d7..9c8dc55 100644
  				ke = inkey_ex();
  			}
  
-@@ -1590,6 +1777,10 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1590,6 +1781,17 @@ static bool textui_get_aim_dir(int *dp)
  
  	/* Auto-target if requested */
  	if (OPT(player, use_old_target) && target_okay() && !dir) dir = 5;
 +#ifdef __EMSCRIPTEN__
 +	struct loc location = loc(0, 0);
 +	bool selecting = false;
++	if (!web_uses_dpad() && !dir && !target_okay()) {
++		struct point_set *targets = target_get_monsters(TARGET_KILL, NULL, false);
++		if (point_set_size(targets)) {
++			target_set_monster(square_monster(cave, targets->pts[0]));
++		}
++		point_set_dispose(targets);
++	}
 +#endif
  
  	/* Ask until satisfied */
  	while (!dir) {
-@@ -1606,8 +1797,32 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1606,8 +1808,45 @@ static bool textui_get_aim_dir(int *dp)
  			p = "Direction ('5' for target, '*' or <click> to re-target, Escape to cancel)? ";
  
  		/* Get a command (or Cancel) */
@@ -7261,10 +7335,23 @@ index 516b0d7..9c8dc55 100644
 +		if (!entered) break;
 +
 +#ifdef __EMSCRIPTEN__
++		if (ke.type == EVT_WEB_AIM_DIRECTION) {
++			if (ke.key.code > 0 && ke.key.code < 10 && ke.key.code != 5)
++				dir = ke.key.code;
++			continue;
++		}
++		if (!web_uses_dpad() && ke.type == EVT_KBRD && ke.key.code == 'r') {
++			struct loc grid = location;
++			if (!grid.x) target_get(&grid);
++			if (square_in_bounds_fully(cave, grid)) {
++				struct monster *mon = square_monster(cave, grid);
++				if (target_able(mon)) web_show_monster_details(mon, get_lore(mon->race));
++			}
++			continue;
++		}
 +		if (ke.type == EVT_WEB_AIM_CELL) {
 +			bool aimed = web_aim_at_cell(ke.mouse.x, ke.mouse.y, &location);
 +			if (aimed || location.x) selecting = true;
-+			if (aimed && ke.mouse.button == 1) dir = DIR_TARGET;
 +			continue;
 +		}
 +		if (ke.type == EVT_KBRD && (ke.key.code == '-' || ke.key.code == '+')) {
@@ -7278,7 +7365,7 @@ index 516b0d7..9c8dc55 100644
  		if (ke.type == EVT_MOUSE) {
  			if (ke.mouse.button == 1) {
  				if (target_set_interactive(TARGET_KILL,
-@@ -1625,18 +1840,38 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1625,18 +1864,38 @@ static bool textui_get_aim_dir(int *dp)
  					dir = 5;
  			} else if (ke.key.code == '\'') {
  				/* Set to closest target */
@@ -7318,7 +7405,7 @@ index 516b0d7..9c8dc55 100644
  			} else {
  				/* Possible direction */
  				int keypresses_handled = 0;
-@@ -1659,12 +1894,12 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1659,12 +1918,12 @@ static bool textui_get_aim_dir(int *dp)
  						break;
  					}
  
@@ -7333,7 +7420,7 @@ index 516b0d7..9c8dc55 100644
  					ke = inkey_ex();
  				}
  			}
-@@ -1684,6 +1919,20 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1684,6 +1943,20 @@ static bool textui_get_aim_dir(int *dp)
  	return (true);
  }
  
@@ -7354,7 +7441,7 @@ index 516b0d7..9c8dc55 100644
  /**
   * Get a location from the user.
   *
-@@ -1796,9 +2045,21 @@ static int textui_get_count(void)
+@@ -1796,9 +2069,21 @@ static int textui_get_count(void)
  	while (1) {
  		struct keypress ke;
  
@@ -7376,7 +7463,7 @@ index 516b0d7..9c8dc55 100644
  		if (ke.code == ESCAPE)
  			return -1;
  
-@@ -1887,6 +2148,21 @@ ui_event textui_get_command(int *count)
+@@ -1887,6 +2172,21 @@ ui_event textui_get_command(int *count)
  		if (ke.type == EVT_DISCONNECT) {
  			break;
  		}
@@ -7399,10 +7486,10 @@ index 516b0d7..9c8dc55 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..1602022 100644
+index 1182f0e..65cebcb 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,168 @@
+@@ -24,6 +24,171 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7441,7 +7528,8 @@ index 1182f0e..1602022 100644
 +void web_mark_explore_stop_message(void);
 +void web_mark_incoming_hit(void);
 +void web_add_journal_message(const char *message);
-+bool web_confirm_cast(const char *warning, const char *prompt);
++bool web_confirm_cast(struct command *cmd, const char *warning, const char *prompt);
++void web_set_quantity_action(const char *action);
 +cmd_code web_set_direction_command(cmd_code code);
 +void web_set_aim_command(struct command *cmd);
 +void web_mark_nearest_fire(void);
@@ -7449,7 +7537,9 @@ index 1182f0e..1602022 100644
 +void web_mark_walk_attack(int dir);
 +void web_note_forced_turn(void);
 +bool web_can_repeat_hit(struct command *cmd);
++bool web_uses_dpad(void);
 +struct loc web_direction_grid(int x, int y);
++struct loc web_target_grid(int x, int y);
 +void web_set_aim_options(bool selecting, struct loc location);
 +bool web_cycle_aim(int step, struct loc *location);
 +bool web_aim_at_cell(int x, int y, struct loc *location);
@@ -7462,7 +7552,7 @@ index 1182f0e..1602022 100644
 +bool web_read_text(char *buf, size_t size);
 +void web_set_direction_center(bool available);
 +void web_set_target_options(bool free_aim, int count, bool can_select,
-+	bool can_inspect, bool attack, bool looking);
++	bool can_inspect, bool attack, bool looking, int x, int y);
 +void web_show_monster_details(const struct monster *mon, const struct monster_lore *lore);
 +enum { WEB_MAP_TERM = 6 };
 +enum web_map_gesture { WEB_MAP_TAP, WEB_MAP_HOLD, WEB_MAP_REPEAT, WEB_MAP_INSPECT,
@@ -7571,7 +7661,7 @@ index 1182f0e..1602022 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +228,10 @@ struct command_list
+@@ -67,6 +232,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7582,7 +7672,7 @@ index 1182f0e..1602022 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +269,7 @@ ui_event inkey_m(void);
+@@ -104,6 +273,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7590,7 +7680,7 @@ index 1182f0e..1602022 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +280,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +284,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -11584,7 +11674,7 @@ index 514c73e..850b75b 100644
  	/* Load the screen */
  	screen_load();
 diff --git a/src/ui-target.c b/src/ui-target.c
-index 4827b5d..55c8209 100644
+index 4827b5d..76d3a52 100644
 --- a/src/ui-target.c
 +++ b/src/ui-target.c
 @@ -39,6 +39,9 @@
@@ -11687,11 +11777,12 @@ index 4827b5d..55c8209 100644
  
  				/*
  				 * Now that the user's done with the display
-@@ -1269,7 +1315,11 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1269,7 +1315,12 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  	int wid, hgt, help_prompt_loc;
  
  	bool done = false;
 +#ifdef __EMSCRIPTEN__
++	const bool swipe = !web_uses_dpad();
 +	bool show_interesting = !(mode & TARGET_LOOK);
 +#else
  	bool show_interesting = true;
@@ -11699,7 +11790,7 @@ index 4827b5d..55c8209 100644
  	bool help = false;
  	keycode_t ignore_key = cmd_lookup_key(CMD_IGNORE,
  		(OPT(player, rogue_like_commands)) ?
-@@ -1341,8 +1391,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1341,8 +1392,25 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  					player->grid.y, player->grid.x);
  
  		/* Describe and Prompt */
@@ -11715,7 +11806,7 @@ index 4827b5d..55c8209 100644
 +			!player->timed[TMD_IMAGE] && ((mon && monster_is_obvious(mon)) ||
 +				pile_has_known(square_object(cave, grid)));
 +		web_set_target_options(use_free_mode, point_set_size(targets),
-+			can_select, can_inspect, attack, (mode & TARGET_LOOK) != 0);
++			can_select, can_inspect, attack, (mode & TARGET_LOOK) != 0, x, y);
 +#endif
  		ui_event press = target_set_interactive_aux(y, x,
  				mode | (use_free_mode ? TARGET_LOOK : 0));
@@ -11725,7 +11816,7 @@ index 4827b5d..55c8209 100644
  
  		/* Remove the path */
  		if (path_drawn) load_path(path_n, path_g, path_char, path_attr);
-@@ -1391,11 +1458,16 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1391,11 +1459,23 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			}
  			done = true;
  
@@ -11738,12 +11829,19 @@ index 4827b5d..55c8209 100644
  			/* Relocate cursor */
  			y = KEY_GRID_Y(press);
  			x = KEY_GRID_X(press);
++#ifdef __EMSCRIPTEN__
++			if (press.type == EVT_WEB_TARGET_CELL) {
++				struct loc grid = web_target_grid(press.mouse.x, press.mouse.y);
++				x = grid.x;
++				y = grid.y;
++			}
++#endif
  
 +#ifndef __EMSCRIPTEN__
  			/* If they clicked on an edge of the map, drag the cursor further
  			   to trigger a panel scroll */
  			if (press.mouse.y <= 1) {
-@@ -1407,6 +1479,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1407,6 +1487,7 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			} else if (press.mouse.x >= Term->wid - 2) {
  				x++;
  			}
@@ -11751,16 +11849,43 @@ index 4827b5d..55c8209 100644
  
  			/* Restrict cursor to inbounds */
  			x = MAX(0, MIN(x, cave->width - 1));
-@@ -1418,6 +1491,9 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+@@ -1418,6 +1499,9 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
  			 */
  			adjust_panel_help(y, x, help, player, mode, &targets,
  				&show_interesting, &target_index);
 +#ifdef __EMSCRIPTEN__
-+			if (mode & TARGET_LOOK) show_interesting = false;
++			if ((swipe && press.type == EVT_WEB_TARGET_CELL) || (mode & TARGET_LOOK)) show_interesting = false;
 +#endif
  
  		} else if (event_is_key(press, ESCAPE) || event_is_key(press, 'q')) {
  			/* Cancel */
+@@ -1425,12 +1509,26 @@ bool target_set_interactive(int mode, int x, int y, bool allow_pathfinding)
+ 
+ 		} else if (event_is_key(press, ' ') || event_is_key(press, '*')
+ 				|| event_is_key(press, '+')) {
++#ifdef __EMSCRIPTEN__
++			if (swipe && !use_interesting_mode && point_set_size(targets) && !(mode & TARGET_LOOK)) {
++				show_interesting = true;
++				target_index = 0;
++				continue;
++			}
++#endif
+ 			/* Cycle interesting target forward */
+ 			if (use_interesting_mode && ++target_index == point_set_size(targets)) {
+ 				target_index = 0;
+ 			}
+ 
+ 		} else if (event_is_key(press, '-')) {
++#ifdef __EMSCRIPTEN__
++			if (swipe && !use_interesting_mode && point_set_size(targets) && !(mode & TARGET_LOOK)) {
++				show_interesting = true;
++				target_index = point_set_size(targets) - 1;
++				continue;
++			}
++#endif
+ 			/* Cycle interesting target backwards */
+ 			if (use_interesting_mode && target_index-- == 0) {
+ 				target_index = point_set_size(targets) - 1;
 diff --git a/src/ui-term.c b/src/ui-term.c
 index 929b0f6..d4ce900 100644
 --- a/src/ui-term.c
