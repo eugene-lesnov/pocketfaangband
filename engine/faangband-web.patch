@@ -4627,7 +4627,7 @@ index 4801e70..3e44f68 100644
 +#endif
  }
 diff --git a/src/ui-context.c b/src/ui-context.c
-index 7c7cf27..12832f8 100644
+index 7c7cf27..d88c198 100644
 --- a/src/ui-context.c
 +++ b/src/ui-context.c
 @@ -750,7 +750,7 @@ int context_menu_object(struct object *obj)
@@ -4799,13 +4799,14 @@ index 7c7cf27..12832f8 100644
  	else
  		return false;
  }
-@@ -1278,6 +1358,10 @@ struct cmd_info *textui_action_menu_choose(void)
+@@ -1278,6 +1358,11 @@ struct cmd_info *textui_action_menu_choose(void)
  
  	if (!command_menu)
  		command_menu = menu_new(MN_SKIN_SCROLL, &command_menu_iter);
 +#ifdef __EMSCRIPTEN__
 +	command_menu->web_render = web_render_commands;
 +	command_menu->web_no_keyboard = true;
++	command_menu->web_choice = true;
 +#endif
  
  	while (cmds_all[len].len && cmds_all[len].menu_level == 0) {
@@ -11933,7 +11934,7 @@ index c2c47b2..94a78d0 100644
  extern errr Term_event_push(const ui_event *ke);
  extern errr Term_inkey(ui_event *ch, bool wait, bool take);
 diff --git a/src/ui-wizard.c b/src/ui-wizard.c
-index 454c88a..978c8f2 100644
+index 454c88a..484fd71 100644
 --- a/src/ui-wizard.c
 +++ b/src/ui-wizard.c
 @@ -190,12 +190,10 @@ static void get_art_name(char *buf, int max, int a_idx)
@@ -12030,24 +12031,26 @@ index 454c88a..978c8f2 100644
  
  static bool wiz_create_item_action(struct menu *m, const ui_event *e, int oid)
  {
-@@ -342,6 +364,10 @@ static bool wiz_create_item_action(struct menu *m, const ui_event *e, int oid)
+@@ -342,6 +364,11 @@ static bool wiz_create_item_action(struct menu *m, const ui_event *e, int oid)
  
  	menu = menu_new(MN_SKIN_COLUMNS, &wiz_create_item_submenu);
  	menu->selections = all_letters;
 +#ifdef __EMSCRIPTEN__
 +	menu->web_render = web_render_wizard_items;
 +	menu->web_no_keyboard = true;
++	menu->web_choice = true;
 +#endif
  
  	object_base_name(buf, sizeof(buf), oid, true);
  	if (choose_artifact) {
-@@ -385,6 +411,10 @@ void wiz_create_item(bool art)
+@@ -385,6 +412,11 @@ void wiz_create_item(bool art)
  
  	menu->selections = all_letters;
  	menu->title = art ? "What kind of artifact?" : "What kind of object?";
 +#ifdef __EMSCRIPTEN__
 +	menu->web_render = web_render_wizard_items;
 +	menu->web_no_keyboard = true;
++	menu->web_choice = true;
 +#endif
  
  	/* Make a list of all tvals for the filter */
