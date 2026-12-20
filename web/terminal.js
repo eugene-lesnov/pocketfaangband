@@ -2586,8 +2586,15 @@ function renderRegionalMap({ size, places, exits }) {
         node.classList.toggle("east-link", east);
         node.classList.toggle("south-link", south);
         if (index === center) node.classList.add("region-center");
-        if (playerHere) node.setAttribute("aria-current", "location");
-        const details = [[topography], [label], [down && `↳ ${down}`, downColor], [playerHere && "You are here"]];
+        if (playerHere) {
+            node.setAttribute("aria-current", "location");
+            const marker = document.createElement("span");
+            marker.className = "region-marker";
+            marker.textContent = "@";
+            marker.setAttribute("aria-hidden", "true");
+            node.prepend(marker);
+        }
+        const details = [[topography], [label], [down && `↳ ${down}`, downColor]];
         for (const [text, ink] of details) {
             if (!text) continue;
             const detail = document.createElement("small");

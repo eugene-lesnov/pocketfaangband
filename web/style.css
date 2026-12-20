@@ -1797,14 +1797,32 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     text-align: center;
     overflow-wrap: normal;
 }
-#region-places button { border-color: var(--accent); font: inherit; }
+#region-places button { font: inherit; }
 @media (max-width: 360px) {
-    #regional-map { padding-inline: 3px; }
-    #region-places { --region-gap: 3px; }
+    #regional-map { padding-inline: 2px; }
+    #region-places { --region-gap: 2px; }
     #region-places > * { padding-inline: 1px; }
 }
 #region-places small { color: var(--muted); font-size: max(0.75rem, 0.85em); font-weight: normal; }
-#region-places .region-center { background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent); }
+#region-places .region-center {
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+#region-places [aria-current="location"] {
+    background: color-mix(in srgb, var(--discovery) 12%, var(--panel));
+    border-color: var(--discovery);
+    box-shadow: inset 0 0 0 1px var(--discovery);
+}
+#region-places .region-marker {
+    justify-self: center;
+    margin-bottom: 0.2rem;
+    width: 1.25rem;
+    border-radius: 50%;
+    background: var(--discovery);
+    color: var(--page);
+    font: bold 0.9375rem/1.25rem var(--mono);
+}
 #region-places .east-link::after, #region-places .south-link::before {
     content: "";
     position: absolute;
