@@ -1235,13 +1235,14 @@ main.inspection-expanded .controls,
 #trade-details { min-height: 44px; margin: 0 0.625rem 0.375rem; overflow: auto; overscroll-behavior: contain; }
 #trade-details summary { position: sticky; top: 0; min-height: 44px; background: var(--panel); cursor: pointer; }
 #picker-list { min-height: 0; }
-#picker-toggle, #inspection-toggle {
+#picker-toggle, #inspection-toggle, #birth-toggle {
     display: grid;
     flex: 0 0 44px;
     place-items: center;
     color: var(--accent);
 }
-:is(#picker-toggle, #inspection-toggle, #hud-summary, #hero-actions, #route-menu-toggle)::after {
+:is(#picker-toggle, #inspection-toggle, #birth-toggle, #hud-summary, #hero-actions, #route-menu-toggle)::after,
+details > summary::after {
     content: "";
     width: 0.55rem;
     height: 0.55rem;
@@ -1249,7 +1250,10 @@ main.inspection-expanded .controls,
     border-left: 2px solid currentColor;
     transform: translateY(0.125rem) rotate(45deg);
 }
-:is(#picker-toggle, #inspection-toggle, #hud-summary, #hero-actions, #route-menu-toggle)[aria-expanded="true"]::after { transform: translateY(-0.125rem) rotate(225deg); }
+:is(#picker-toggle, #inspection-toggle, #birth-toggle, #hud-summary, #hero-actions, #route-menu-toggle)[aria-expanded="true"]::after,
+details[open] > summary::after {
+    transform: translateY(-0.125rem) rotate(225deg);
+}
 #picker .menu-rows button {
     padding-block: 0.25rem;
 }
@@ -1805,6 +1809,19 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 .character-detail .character-rows + h3 { margin-top: 0.75rem; }
 #character-conditions { font: 0.875rem/1.4 var(--mono); }
 .character-detail { border: 1px solid var(--border); border-radius: 0.375rem; }
+details > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    list-style: none;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::after {
+    grid-area: 1 / -2;
+    margin-inline-end: 0.25rem;
+    color: var(--accent);
+}
 .character-detail summary {
     min-height: 44px;
     padding: 0.75rem 0.625rem;
@@ -2010,12 +2027,20 @@ main.inscribing #text-title { font-size: 1rem; }
     line-height: 1.4;
 }
 .menu-description { white-space: pre-line; overflow-wrap: anywhere; }
-#birth-preview { max-height: var(--menu-preview-max-height, min(56dvh, max(9rem, calc(100dvh - 17rem)))); }
+#birth-preview { max-height: var(--menu-preview-max-height, min(50dvh, max(9rem, calc(100dvh - 17rem)))); }
+#menu-screen.birth-menu:has(~ #birth-preview.expanded:not([hidden])) {
+    visibility: hidden;
+    height: 0;
+}
+#birth-preview.expanded {
+    grid-area: content-start / 1 / prompt-end / -1;
+    max-height: none;
+}
+#birth-preview.expanded > #birth-card { min-height: 100%; }
 #stat-method-character { padding: 0.25rem; }
 #birth-card { font-size: 0.875rem; line-height: 1.4; overflow-wrap: anywhere; }
 #birth-choice { color: var(--accent); font-size: 1rem; }
-.birth-details-label { float: right; color: var(--muted); }
-#birth-description { display: block; margin-top: 0.375rem; font-weight: 400; }
+#birth-description { grid-column: 1 / -1; margin-top: 0.375rem; font-weight: 400; }
 #stat-method-character #birth-card:not([open]) #birth-description { display: none; }
 .birth-card-body { display: grid; gap: 0.375rem; }
 #birth-card h3 { margin: 0; color: var(--muted); font-size: 0.875em; }
@@ -2050,26 +2075,24 @@ main.inscribing #text-title { font-size: 1rem; }
 }
 #picker-list.birth-menu .menu-rows button { padding: 0.625rem; }
 #picker-list.birth-menu small { margin-top: 0.25rem; line-height: 1.4; }
-.birth-stats-header {
+.birth-stats-header, .birth-stat-total {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.5rem;
-    line-height: 1.15;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
 }
-#birth-name-form { padding: 0.375rem 0.625rem 0.5rem; border-bottom: 1px solid var(--border); }
-#birth-name-fields { display: grid; gap: 0.25rem; }
-.birth-name-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.5rem; }
-.birth-name-row { display: flex; gap: 0.375rem; }
+#birth-identity { color: var(--accent); }
+#birth-roll-vitals, #birth-points { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+#birth-points { color: var(--accent); }
+#birth-form { padding: 0.5rem; border-top: 1px solid var(--border); }
+#birth-fields { display: grid; gap: 0.25rem; }
+.birth-name-row { display: flex; gap: 0.375rem; margin-bottom: 0.5rem; }
 .birth-name-row input { flex: 1; }
 .birth-name-row button { flex: none; padding-inline: 0.625rem; }
-#birth-name-prompt { color: var(--muted); font-size: 0.8125rem; }
-#birth-points-hint { padding: 0.5rem 0.625rem 0; color: var(--muted); font-size: 0.875rem; }
-.rolled-stats :is(#birth-cost-hint, #birth-points-hint) { display: none; }
-#birth-roll-actions { margin: 0.625rem 0.5rem 0; }
+.rolled-stats :is(.birth-cost, .birth-stat-total) { display: none; }
+#birth-roll-actions { margin: 0.5rem; }
 main:not(.starting):has(:is(#birth-stats, #name-screen, #text-screen, #knowledge-search):not([hidden]),
     #character-screen:not([hidden]) #character-name-editor:not([hidden])) {
     position: fixed;
@@ -2077,9 +2100,6 @@ main:not(.starting):has(:is(#birth-stats, #name-screen, #text-screen, #knowledge
     height: var(--visible-viewport-height, 100dvh);
     min-height: 0;
 }
-#birth-identity { color: var(--muted); font-size: 0.8125rem; }
-#birth-points { display: block; color: var(--accent); font-size: 0.875rem; }
-#birth-cost-hint { display: block; color: var(--muted); font-size: 0.75rem; }
 #reset-stats {
     display: inline-block;
     flex: none;
@@ -2087,37 +2107,46 @@ main:not(.starting):has(:is(#birth-stats, #name-screen, #text-screen, #knowledge
     padding: 0 0.625rem;
 }
 #reset-stats > .key-hint { display: inline; margin-inline-start: 0.5rem; }
-#birth-stat-rows { padding: 0 0.5rem; }
-.birth-stat {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 3.25rem 2rem 44px;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.25rem;
-    border-bottom: 1px solid var(--border);
+#birth-stat-fields { margin-inline: clamp(0.125rem, 10vw - 2rem, 0.5rem); }
+.birth-stat-total { padding-inline: 0.25rem; }
+.birth-attributes {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: center;
     font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
-.birth-stat.current { background: var(--button); }
-.rolled-stats .birth-stat { grid-template-columns: minmax(0, 1fr) 3.75rem; min-height: 44px; }
-#birth-stats > .character-detail { margin: 0.5rem; }
-.birth-history-content { display: grid; gap: 0.375rem; }
-#birth-history-edit { justify-self: start; padding-inline: 0.625rem; }
-#birth-history-preview {
-    font: 0.875rem/1.45 system-ui, sans-serif;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+.birth-attributes thead th { padding-bottom: 0.375rem; color: var(--muted); font-weight: 500; }
+.birth-attributes tr { border-bottom: 1px solid var(--border); }
+.birth-attributes th:first-child { width: 3em; padding-left: 0.25rem; text-align: left; }
+.birth-attributes :is(.stat-best, .stat-current) { width: 4.25em; }
+.birth-attributes tbody tr { height: 44px; }
+.birth-attributes td { padding: 0.25rem 0; }
+.birth-attributes tbody :is(.stat-base, .stat-best) { color: var(--game-light-green); font-weight: 600; }
+.birth-attributes .stat-bonus { color: var(--game-light-blue); }
+.birth-attributes td.stat-current { color: var(--game-yellow); font-weight: 600; }
+#birth-stats:not(.rolled-stats) table {
+    --stat-gap: clamp(0.25rem, 8vw - 1.375rem, 1rem);
+    font-size: clamp(0.75rem, 2.5vw + 0.25rem, 0.875rem);
 }
-#birth-history-editor { display: grid; gap: 0.375rem; }
-#birth-history-editor .key-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#birth-stats:not(.rolled-stats) .stat-base { width: 38%; }
+#birth-stat-fields .birth-cost { width: 2.75em; }
+#birth-stat-fields tr.current { background: var(--button); }
+.birth-attributes button {
+    width: var(--button-min-height);
+    padding: 0;
+    font-size: 1.125rem;
+    vertical-align: middle;
+}
+.birth-attributes button:enabled { color: var(--accent); border-color: currentColor; }
+.birth-attributes button:disabled { color: var(--muted); background: transparent; }
+.birth-attributes [data-input="sell-stat"] { margin-inline-end: var(--stat-gap); }
+.birth-attributes [data-input="buy-stat"] { margin-inline-start: var(--stat-gap); }
 #birth-history-value { font: 1rem/1.4 system-ui, sans-serif; resize: vertical; }
 :is(#birth-history-value, #text-history-value) {
     max-height: max(3.5rem, calc(var(--visible-viewport-height, 100dvh) - 11rem));
 }
-.birth-stat small { display: block; color: var(--muted); }
-.birth-stat > small { text-align: end; white-space: nowrap; }
-.birth-stat [data-input="buy-stat"] { grid-column: -2; }
-.birth-stat button { padding: 0; font-size: 1.125rem; }
-.birth-stat-value { text-align: center; font-variant-numeric: tabular-nums; }
 .options-menu .menu-rows button { font-size: 0.9375rem; }
 .options-menu .menu-rows .read-only { opacity: 1; color: var(--muted); }
 .options-menu .menu-rows [aria-pressed="true"] .price { color: var(--hp-color); }

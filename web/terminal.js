@@ -272,6 +272,7 @@ const swipeActionParents = new Map([terminalKeys, targetFooter, continueMessage]
 const mainView = viewTitle.closest(".view");
 const pickerToggle = document.querySelector("#picker-toggle");
 const birthPreview = document.querySelector("#birth-preview");
+const birthToggle = document.querySelector("#birth-toggle");
 const birthCard = document.querySelector("#birth-card");
 const birthChoice = document.querySelector("#birth-choice");
 const birthDescription = document.querySelector("#birth-description");
@@ -306,23 +307,21 @@ const birthDescriptions = new Map([
     ["Blackguard", "Blackguards favour heavy weapons and shields, and learn destructive spells. They rely on strength and intelligence."],
 ]);
 const birthStatsScreen = document.querySelector("#birth-stats");
-const birthNameForm = document.querySelector("#birth-name-form");
-const birthNameFields = document.querySelector("#birth-name-fields");
+const birthForm = document.querySelector("#birth-form");
+const birthFields = document.querySelector("#birth-fields");
 const birthNameValue = document.querySelector("#birth-name-value");
 let birthNameSource;
 let randomBirthNamePending = false;
 const birthIdentity = document.querySelector("#birth-identity");
+const birthRollVitals = document.querySelector("#birth-roll-vitals");
 const birthPoints = document.querySelector("#birth-points");
-const birthStatRows = document.querySelector("#birth-stat-rows");
-const birthBaseStats = document.querySelector("#birth-base-stats");
-const resetStats = document.querySelector("#reset-stats");
+const birthStatFields = document.querySelector("#birth-stat-fields");
+const birthStatTable = birthStatFields.querySelector("table");
+const birthStatRows = birthStatTable.tBodies[0];
 const birthRollActions = document.querySelector("#birth-roll-actions");
 const previousRoll = document.querySelector("#previous-roll");
-const birthHistory = document.querySelector("#birth-history");
-const birthHistoryPreview = document.querySelector("#birth-history-preview");
-const birthHistoryEdit = document.querySelector("#birth-history-edit");
-const birthHistoryEditor = document.querySelector("#birth-history-editor");
 const birthHistoryValue = document.querySelector("#birth-history-value");
+let birthHistoryEdited = false;
 const actionsScreen = document.querySelector("#actions-screen");
 const tilesMenu = makeButton("Tiles: ASCII");
 tilesMenu.removeAttribute("aria-label");
@@ -1251,6 +1250,36 @@ function characterAttributeBreakdown(rows) {
     return table;
 }
 
+function statRow(stat, showCurrent = false) {
+    const row = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = stat.label;
+    if (stat.name) {
+        label.setAttribute("aria-label", stat.name);
+        label.title = stat.name;
+    }
+    row.append(label);
+    const { base, raceBonus, classBonus, equipmentBonus, best } = stat.breakdown ?? stat;
+    const self = row.insertCell();
+    self.className = "stat-base";
+    self.textContent = base;
+    for (const bonus of [raceBonus, classBonus, equipmentBonus]) {
+        const cell = row.insertCell();
+        cell.className = "stat-bonus";
+        cell.textContent = bonus < 0 ? String(bonus) : `+${bonus}`;
+    }
+    const result = row.insertCell();
+    result.className = "stat-best";
+    result.textContent = best;
+    if (showCurrent) {
+        const current = row.insertCell();
+        current.className = "stat-current";
+        if (stat.reduced) current.textContent = stat.value;
+    }
+    return row;
+}
+
 function renderCharacter() {
     const sheet = context.character;
     const reviewing = mode === "birth-review";
@@ -1262,7 +1291,7 @@ function renderCharacter() {
 
     const rowsFor = (section) => sheet.rows.filter((row) => row.section === section);
     const vitals = [
-        { label: "HP", value: `${sheet.hp}/${sheet.maxHp}` },
+        { label: "HP", value: reviewing && sheet.level > 1 ? `Up to ${sheet.maxHp}` : `${sheet.hp}/${sheet.maxHp}` },
         ...(reviewing || sheet.magic ? [{ label: "SP", value: `${sheet.sp}/${sheet.maxSp}` }] : []),
     ];
     const stats = rowsFor(0);
@@ -1398,6 +1427,12 @@ function isResultsScreen() {
 }
 
 function closeInputPanel(closeKeyboard = true) {
+    if (!birthPreview.hidden && birthPreview.classList.contains("expanded")) {
+        birthPreview.classList.remove("expanded");
+        updateBirthToggle();
+        pageList.rows.querySelector('[aria-current="true"]')?.focus({ preventScroll: true });
+        return true;
+    }
     const selection = context.listSelection;
     if (selection?.reading) {
         selection.reading = false;
@@ -1475,8 +1510,8 @@ function updateControls() {
     updateMenuControls(disabled, choosing);
     const showPad = updateDirectionPad(disabled, choosing, stopVisible, showKeyboard);
     updateMapControls(disabled, showKeyboard, stopVisible);
-    const editingHistory = updateBirthControls(disabled);
-    updateTerminalControls({ disabled: disabled || editingHistory || editingName, outcome,
+    updateBirthControls(disabled);
+    updateTerminalControls({ disabled: disabled || editingName, outcome,
         resultChild, stopVisible, showPad, targeting: swipeTargeting || padTargeting });
     updateSwipeTargetControls(disabled, swipeTargeting);
     updateDpadTargetControls(disabled, padTargeting);
@@ -1725,7 +1760,6 @@ function updateBirthControls(disabled) {
     const history = mode === "history";
     const reviewing = mode === "birth-review";
     const canReroll = reviewing && !!context.rerollCharacter;
-    const editingHistory = stats && !birthHistoryEditor.hidden;
     terminalKeys.classList.toggle("birth-choice-controls", !!menu?.birth || menu?.title === "Choose world map");
     terminalKeys.classList.toggle("birth-stat-controls", stats);
     terminalKeys.classList.toggle("birth-confirmation-controls", history || reviewing);
@@ -1736,14 +1770,9 @@ function updateBirthControls(disabled) {
         else terminalKeys.prepend(cancelKey);
         birthReroll.hidden = !canReroll;
     }
-    birthStatRows.disabled = resetStats.disabled = birthNameFields.disabled = disabled || editingHistory;
-    setActions(birthRollActions, rolling, disabled || editingHistory);
-    birthHistoryEdit.disabled = disabled || editingHistory;
-    setActions(birthHistoryEditor, editingHistory, disabled);
-    birthHistoryPreview.hidden = editingHistory;
-    birthHistoryEdit.setAttribute("aria-expanded", String(editingHistory));
+    birthStatFields.disabled = birthFields.disabled = disabled;
+    setActions(birthRollActions, rolling, disabled);
     previousRoll.disabled = !context.birthStats?.roll?.previous;
-    return editingHistory;
 }
 
 function updateDpadTargetControls(disabled, active) {
@@ -2297,6 +2326,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     statMethodCharacter.hidden = !statMethod;
     birthPreview.hidden = !menu?.birth || statMethod;
     if (menu?.birth) renderBirthCard(menu.birth, statMethod);
+    if (birthPreview.hidden) birthToggle.hidden = true;
     picker.hidden = !choosing;
     const textPrompt = isTextPrompt();
     const textParent = textPrompt ? picker : mainView;
@@ -2911,13 +2941,20 @@ function handleWorkerMessage({ data }) {
             const changed = !!menu?.search !== !!data.menu?.search || data.mode !== mode || data.menu?.choice !== menu?.choice ||
                 data.menu?.birth?.title !== menu?.birth?.title ||
                 data.menu?.title !== menu?.title || !!data.context.outcome !== !!context.outcome;
-            if (changed && menu?.birth && !menu.choice) {
+            if (changed && menu?.birth) {
                 birthScroll.set(menu.id, {
                     cursor: menuCursor, race: menu.birth.race,
                     list: pageList.screen.scrollTop, details: birthPreview.scrollTop, open: birthCard.open,
+                    expanded: birthPreview.classList.contains("expanded"),
                 });
             }
-            if (changed && data.menu?.birth) birthCard.open = false;
+            const savedBirth = changed && data.menu?.birth && birthScroll.get(data.menu.id);
+            const restoreBirth = savedBirth && savedBirth.cursor === data.menu.cursor &&
+                savedBirth.race === data.menu.birth.race;
+            if (changed && data.menu?.birth) {
+                birthCard.open = !!restoreBirth && savedBirth.open;
+                birthPreview.classList.toggle("expanded", !!restoreBirth && savedBirth.expanded);
+            }
             if (data.mode === "save-slots") {
                 birthScroll.clear();
                 openMenuGroups.clear();
@@ -2977,6 +3014,8 @@ function handleWorkerMessage({ data }) {
             if (mode === "overview") context.overviewFrame = views.terminal.frame;
             if (mode === "save-slots" || data.menu?.birth?.title === "Choose race") {
                 birthNameSource = undefined;
+                birthHistoryEdited = false;
+                birthHistoryValue.setCustomValidity("");
             }
             mapDirectionAction = undefined;
             if (mode === "name") {
@@ -3032,13 +3071,11 @@ function handleWorkerMessage({ data }) {
             if (changed && mode === "results-file") resultsFile.focus({ preventScroll: true });
             if (changed && mode === "help") showHelpPage();
             if (changed && menu?.birth && !menu.choice) {
-                const saved = birthScroll.get(menu.id);
                 const selected = pageList.rows.querySelector('[aria-current="true"]');
-                selected?.focus({ preventScroll: true });
-                if (saved && saved.cursor === menuCursor && saved.race === menu.birth.race) {
-                    birthCard.open = saved.open;
-                    pageList.screen.scrollTop = saved.list;
-                    birthPreview.scrollTop = saved.details;
+                (savedBirth?.expanded && restoreBirth ? birthCard.firstElementChild : selected)?.focus({ preventScroll: true });
+                if (restoreBirth) {
+                    pageList.screen.scrollTop = savedBirth.list;
+                    birthPreview.scrollTop = savedBirth.details;
                     lastMenuScrollSize = menuScrollSize(pageList.screen);
                 } else {
                     birthPreview.scrollTop = 0;
@@ -3268,12 +3305,13 @@ function sendInput(input) {
     }
     if (context.birthStats) {
         if (input.type === "key" && input.code === keyCode("Enter")) {
-            return submitName(birthNameValue, context.birthStats.nameMaxBytes);
+            return submitBirth();
         }
         if (input.type === "key" && input.code === keyCode("*")) input = { type: "random-name" };
         if (input.type === "random-name") randomBirthNamePending = true;
         if (input.type === "submit-name" || (input.type === "key" && input.code === keyCode("Escape"))) {
             birthNameValue.blur();
+            birthHistoryValue.blur();
         }
     }
     setMapListsOpen(false);
@@ -3329,9 +3367,13 @@ function sendInput(input) {
 
 nameValue.addEventListener("input", () => nameValue.setCustomValidity(""));
 birthNameValue.addEventListener("input", () => birthNameValue.setCustomValidity(""));
-birthNameForm.addEventListener("submit", (event) => {
+birthHistoryValue.addEventListener("input", () => {
+    birthHistoryEdited = birthHistoryValue.value !== context.birthStats.history;
+    birthHistoryValue.setCustomValidity("");
+});
+birthForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (context.birthStats) submitName(birthNameValue, context.birthStats.nameMaxBytes);
+    if (context.birthStats) submitBirth();
 });
 nameScreen.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -3339,7 +3381,7 @@ nameScreen.addEventListener("submit", (event) => {
     submitName(nameValue, context.nameMaxBytes);
 });
 
-function submitName(field, maxBytes) {
+function submitName(field, maxBytes, history) {
     const value = field.value;
     const error = /[\p{Cc}\p{Cs}]/u.test(value) ? "The name contains unsupported characters." :
         new TextEncoder().encode(value).length > maxBytes ? "The name is too long." : "";
@@ -3348,7 +3390,7 @@ function submitName(field, maxBytes) {
         field.reportValidity();
         return false;
     }
-    return sendInput({ type: "submit-name", value });
+    return sendInput({ type: "submit-name", value, history });
 }
 
 function editCharacterName(open) {
@@ -3477,42 +3519,20 @@ textScreen.addEventListener("submit", (event) => {
     sendInput({ type: "submit-text", value });
 });
 
-function editBirthHistory(open) {
-    if (open) {
-        birthHistoryValue.value = context.birthStats.history;
-        birthHistoryValue.setCustomValidity("");
+function submitBirth() {
+    const { nameMaxBytes, historyMaxBytes } = context.birthStats;
+    const history = birthHistoryEdited ? birthHistoryValue.value : undefined;
+    if (history !== undefined) {
+        const error = /(?!\n)[\p{Cc}\p{Cs}]/u.test(history) ? "The history contains unsupported characters." :
+            new TextEncoder().encode(history).length > historyMaxBytes ? "The history is too long." : "";
+        if (error) {
+            birthHistoryValue.setCustomValidity(error);
+            birthHistoryValue.reportValidity();
+            return false;
+        }
     }
-    birthHistoryEditor.hidden = !open;
-    birthHistory.querySelector("summary").inert = open;
-    updateControls();
-    if (open) {
-        birthHistoryValue.focus({ preventScroll: true });
-        birthHistoryEditor.scrollIntoView({ block: "nearest" });
-    } else {
-        birthHistoryEdit.focus();
-    }
+    return submitName(birthNameValue, nameMaxBytes, history);
 }
-
-birthHistoryEdit.addEventListener("click", () => editBirthHistory(true));
-birthHistoryValue.addEventListener("input", () => birthHistoryValue.setCustomValidity(""));
-document.querySelector("#birth-history-cancel").addEventListener("click", () => editBirthHistory(false));
-document.querySelector("#birth-history-done").addEventListener("click", () => {
-    const { history, historyMaxBytes } = context.birthStats;
-    const value = birthHistoryValue.value;
-    if (value === history) {
-        editBirthHistory(false);
-        return;
-    }
-    const error = /(?!\n)[\p{Cc}\p{Cs}]/u.test(value) ? "The history contains unsupported characters." :
-        new TextEncoder().encode(value).length > historyMaxBytes ? "The history is too long." : "";
-    if (error) {
-        birthHistoryValue.setCustomValidity(error);
-        birthHistoryValue.reportValidity();
-        return;
-    }
-    editBirthHistory(false);
-    sendInput({ type: "submit-history", value });
-});
 
 const visualViewport = window.visualViewport;
 if (visualViewport) {
@@ -3523,8 +3543,8 @@ if (visualViewport) {
     };
     visualViewport.addEventListener("resize", () => {
         updateVisibleViewport();
-        if (document.activeElement === birthHistoryValue) {
-            birthHistoryEditor.scrollIntoView({ block: "nearest" });
+        if (document.activeElement === birthHistoryValue || document.activeElement === birthNameValue) {
+            document.activeElement.scrollIntoView({ block: "nearest" });
         }
     });
     visualViewport.addEventListener("scroll", updateVisibleViewport);
@@ -4086,6 +4106,22 @@ function birthModifierRows(rows) {
     })));
 }
 
+function updateBirthToggle() {
+    if (birthPreview.hidden) return;
+    const expanded = birthPreview.classList.contains("expanded");
+    birthToggle.hidden = !expanded && birthPreview.scrollHeight - birthPreview.clientHeight <= 1;
+    updateExpandButton(birthToggle, birthChoice.textContent, expanded);
+}
+
+birthToggle.addEventListener("click", () => {
+    birthPreview.classList.toggle("expanded");
+    updateBirthToggle();
+    if (birthToggle.hidden) birthCard.firstElementChild.focus({ preventScroll: true });
+});
+const birthResize = new ResizeObserver(updateBirthToggle);
+birthResize.observe(birthPreview);
+birthResize.observe(birthCard);
+
 function renderBirthCard(birth, statMethod) {
     const { race, className, stats, skills, abilities, hitDie, hometown, thrallStart, difficulty, infravision } = birth;
     const container = statMethod ? statMethodCharacter : birthPreview;
@@ -4115,6 +4151,7 @@ function renderBirthCard(birth, statMethod) {
     birthAbilities.querySelector("p").textContent = abilities.join(" · ");
     birthSkills.replaceChildren(birthModifierRows(skills));
     container.scrollTop = 0;
+    updateBirthToggle();
 }
 
 function renderBirthStats(stats, changed) {
@@ -4128,54 +4165,31 @@ function renderBirthStats(stats, changed) {
     const focused = document.activeElement;
     const focusedRow = !changed && birthStatRows.contains(focused) ? focused.closest("button") : null;
     birthStatsScreen.classList.toggle("rolled-stats", !!roll);
-    birthIdentity.textContent = `${stats.race} / ${stats.className}`;
-    birthPoints.textContent = roll ? `HP ${roll.hp} · SP ${roll.mana}` : `Points left: ${stats.remaining}`;
-    resetStats.hidden = !!roll;
-    if (birthHistoryPreview.textContent !== stats.history) birthHistoryPreview.textContent = stats.history;
-    birthBaseStats.lastElementChild.replaceChildren(characterRows(
-        stats.rows.map(({ label, base }) => ({ label, value: base }))
-    ));
+    birthIdentity.textContent = `${stats.race} ${stats.className}`;
+    birthRollVitals.textContent = roll ? `HP ${roll.level > 1 ? "up to " : ""}${roll.hp} · SP ${roll.mana}` : "";
+    if (!roll) {
+        const spent = stats.rows.reduce((sum, stat) => sum + stat.cost, 0);
+        birthPoints.textContent = `Total Cost: ${spent}/${spent + stats.remaining}`;
+    }
+    if (!birthHistoryEdited && birthHistoryValue.value !== stats.history) birthHistoryValue.value = stats.history;
     birthStatRows.replaceChildren(...stats.rows.map((stat, index) => {
-        const row = document.createElement("div");
-        row.className = "birth-stat";
+        const row = statRow(stat);
+        if (roll) return row;
+
         row.classList.toggle("current", index === stats.cursor);
-        const label = document.createElement("div");
-        label.textContent = stat.label;
-        const value = document.createElement("div");
-        value.className = "birth-stat-value";
-        value.textContent = stat.value;
-        if (roll) {
-            row.append(label, value);
-            return row;
-        }
+        const base = row.querySelector(".stat-base");
         const decrease = makeInput("sell-stat", index, "−");
-        decrease.setAttribute("aria-label", `Decrease ${stat.label}`);
+        decrease.setAttribute("aria-label", `Decrease ${stat.name}`);
         decrease.disabled = !stat.canDecrease;
         const increase = makeInput("buy-stat", index, "+");
-        increase.setAttribute("aria-label", `Increase ${stat.label}`);
+        increase.setAttribute("aria-label", `Increase ${stat.name}`);
         increase.disabled = !stat.canIncrease;
-        row.append(label, decrease, value);
-        let costHintId = "birth-cost-hint";
-        if (stat.cost !== 1) {
-            const cost = document.createElement("small");
-            cost.id = `birth-stat-cost-${index}`;
-            if (stat.cost > 0) {
-                cost.textContent = `${stat.cost} pts`;
-                row.append(cost);
-            } else {
-                cost.textContent = "Max base";
-                label.append(cost);
-            }
-            costHintId = cost.id;
-        }
-        increase.setAttribute("aria-describedby", costHintId);
-        row.append(increase);
+        base.prepend(decrease);
+        base.append(increase);
+        row.insertCell().textContent = stat.cost;
         return row;
     }));
-    if (changed) {
-        birthBaseStats.open = birthHistory.open = false;
-        birthStatsScreen.scrollTop = 0;
-    }
+    if (changed) birthStatsScreen.scrollTop = 0;
     if (focusedRow) {
         const row = birthStatRows.children[Number(focusedRow.dataset.value)];
         const button = row?.querySelector(`[data-input="${focusedRow.dataset.input}"]:enabled`);
@@ -5300,17 +5314,10 @@ document.addEventListener("keydown", (event) => {
         }
         return;
     }
-    if (!birthHistoryEditor.hidden) {
+    if (context.birthStats && (event.target === birthNameValue || event.target === birthHistoryValue)) {
         if (event.key === "Escape") {
             event.preventDefault();
-            if (!event.repeat) editBirthHistory(false);
-        }
-        return;
-    }
-    if (context.birthStats && event.target === birthNameValue) {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            birthNameValue.blur();
+            event.target.blur();
         }
         return;
     }
