@@ -86,8 +86,8 @@ const birthStartOver = document.querySelector("#birth-start-over");
 const birthReroll = document.querySelector("#birth-reroll");
 const characterConditions = document.querySelector("#character-conditions");
 const characterCombat = document.querySelector("#character-combat");
-const characterDefenses = document.querySelector("#character-defenses");
-const characterModifiers = document.querySelector("#character-modifiers");
+const defenseList = document.querySelector("#defense-list");
+const defenseToggle = document.querySelector("#defense-toggle");
 const characterProgress = document.querySelector("#character-progress");
 const characterProgressLabel = document.querySelector("#character-progress-label");
 const journal = document.querySelector("#journal");
@@ -1071,7 +1071,7 @@ function refreshWorld(state) {
 function characterRows(rows) {
     const list = document.createElement("dl");
     list.className = "character-rows";
-    for (const { label, value, reduced, temporary, sources } of rows) {
+    for (const { label, value, reduced, temporary, knownRune } of rows) {
         const row = document.createElement("div");
         const term = document.createElement("dt");
         const description = document.createElement("dd");
@@ -1083,15 +1083,10 @@ function characterRows(rows) {
             effect.textContent = `${temporary} (temporary)`;
             description.append(effect);
         }
-        if (sources?.length) {
-            const breakdown = document.createElement("ul");
-            breakdown.className = "defense-sources";
-            for (const { name, value: property } of sources) {
-                const source = document.createElement("li");
-                source.textContent = `${name} · ${property}`;
-                breakdown.append(source);
-            }
-            description.append(breakdown);
+        if (knownRune === false) {
+            const rune = document.createElement("small");
+            rune.textContent = "Rune not yet learned";
+            term.append(rune);
         }
         row.append(term, description);
         list.append(row);
@@ -1280,6 +1275,98 @@ function statRow(stat, showCurrent = false) {
     return row;
 }
 
+function formatModifier(label, value) {
+    if (!value || !Number.isFinite(Number(value))) return value;
+    const amount = Number(value);
+    const sign = amount < 0 ? "-" : "+";
+    const magnitude = Math.abs(amount);
+    switch (label) {
+        case "Infravision": return `${sign}${magnitude * 10} ft`;
+        case "Shooting speed": return `${sign}${(magnitude / 10).toFixed(1)} shots/turn`;
+        case "Attack speed": return `${sign}${magnitude}.0 blows/turn`;
+        case "Search": return `${sign}${magnitude * 5}%`;
+        case "Tunneling": return `${sign}${magnitude * 20} digging skill`;
+        default: return value;
+    }
+}
+
+function renderDefenses(defenses, showAll = false) {
+    const present = entry => !!entry.temporary || (entry.value !== "None" && entry.value !== "Unknown");
+    const entries = showAll ? defenses : defenses.filter(present);
+    document.querySelector("#defense-count").textContent = showAll ? `All properties (${entries.length})` :
+        entries.length ? `Active properties (${entries.length})` : "No active properties";
+    defenseToggle.textContent = showAll ? "Show active" : "Show all";
+    defenseToggle.onclick = () => renderDefenses(defenses, !showAll);
+    defenseList.parentElement.scrollTop = 0;
+    defenseList.replaceChildren();
+    let selected;
+    let details;
+    function toggleDefense(button, row) {
+        details?.remove();
+        selected?.setAttribute("aria-expanded", "false");
+        if (selected === button) {
+            selected = undefined;
+            return;
+        }
+        selected = button;
+        button.setAttribute("aria-expanded", "true");
+        const sources = row.sources.map(({ name, value }) => ({ label: name, value }));
+        if (showAll || !row.knownRune || !sources.length || row.temporary) sources.unshift(row);
+        details = characterRows(sources);
+        button.after(details);
+        details.scrollIntoView({ block: "nearest" });
+    }
+
+    for (const [group, title] of [["resistances", "Resistances"],
+        ["abilities", "Abilities"], ["hindrances", "Hindrances"],
+        ["modifiers", "Modifiers"], ["stat_modifiers", "Stat modifiers"], ["sustains", "Sustains"]]) {
+        const rows = entries.filter(row => row.group === group);
+        if (!rows.length) continue;
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const grid = document.createElement("div");
+        grid.className = showAll ? "defense-grid" : "defense-rows";
+        if (showAll && (group === "sustains" || group === "stat_modifiers")) grid.classList.add("sustains");
+        for (const entry of rows) {
+            const { label, shortLabel, knownRune } = entry;
+            const format = (value) => group === "modifiers" ? formatModifier(label, value) : value;
+            const sources = (entry.sources ?? []).map(({ name, value }) => ({ name, value: format(value) }));
+            const cancelled = group === "modifiers" && entry.symbol === "." &&
+                (entry.temporary || sources.some((source) => source.value !== "Unknown"));
+            const value = format(cancelled && entry.value === "None" ? "0" : entry.value);
+            const temporary = format(entry.temporary);
+            const button = document.createElement("button");
+            button.type = "button";
+            const name = document.createElement("span");
+            name.textContent = showAll ? shortLabel : label;
+            if (showAll) name.style.color = gameTextColor(entry.labelColor);
+            button.setAttribute("aria-expanded", "false");
+            button.setAttribute("aria-label", [title, showAll && shortLabel !== label && shortLabel, label, value,
+                temporary && `${temporary} (temporary)`, !knownRune && "Rune not yet learned"].filter(Boolean).join(", "));
+            const symbol = document.createElement("strong");
+            if (showAll) {
+                const numeric = (group === "modifiers" || group === "stat_modifiers") && !entry.temporary && /^[+-]\d+$/.test(entry.value);
+                symbol.textContent = cancelled ? "±" : numeric ? entry.value : entry.symbol;
+                symbol.style.color = gameTextColor(entry.symbolColor);
+                button.classList.toggle("present", present(entry));
+            } else {
+                symbol.textContent = value;
+                if (temporary) {
+                    if (entry.value === "None") symbol.textContent = "";
+                    const timed = document.createElement("small");
+                    timed.textContent = `${temporary} (temporary)`;
+                    symbol.append(timed);
+                }
+                if (group === "hindrances" || (group === "resistances" && value.startsWith("-"))) symbol.classList.add("warning");
+            }
+            button.append(name, symbol);
+            button.addEventListener("click", () => toggleDefense(button, { label, value, temporary, sources, knownRune }));
+            grid.append(button);
+        }
+        defenseList.append(heading, grid);
+    }
+}
+
 function renderCharacter() {
     const sheet = context.character;
     const reviewing = mode === "birth-review";
@@ -1339,17 +1426,7 @@ function renderCharacter() {
     appendCharacterGroup(characterCombat, "Combat", attackRows.filter(({ label }) => label !== "Armor"));
     appendCharacterGroup(characterCombat, "Skills", rowsFor(4));
 
-    characterDefenses.replaceChildren();
-    for (const [group, title] of [["resistances", "Resistances"],
-        ["abilities", "Abilities"], ["hindrances", "Hindrances"]]) {
-        appendCharacterGroup(characterDefenses, title, sheet.defenses.filter((row) => row.group === group));
-    }
-    characterModifiers.replaceChildren();
-    for (const [group, title] of [["stat_modifiers", "Stat modifiers"], ["sustains", "Sustains"],
-        ["modifiers", "Modifiers"]]) {
-        appendCharacterGroup(characterModifiers, title, sheet.defenses.filter((row) => row.group === group));
-    }
-    characterModifiers.parentElement.hidden = !characterModifiers.childElementCount;
+    if (!reviewing) renderDefenses(sheet.defenses);
 
     characterProgressLabel.textContent = reviewing ? "Background, progress & history" : "Progress & history";
     characterProgress.replaceChildren(characterRows([
