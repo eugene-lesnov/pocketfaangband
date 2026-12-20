@@ -2012,8 +2012,7 @@ function showMessagePause(data) {
     if (messageDialog.open) messageDialog.close();
     mainView.inert = false;
     if (menu?.store && data.menu?.id === menu.id) {
-        const store = data.menu.store;
-        if (!store.home) activeList.summary.textContent = storeSummary(store);
+        renderStoreSummary(activeList.summary, data.menu);
     }
     if (data.context.pausedMessages?.length) {
         pausedMessage.replaceChildren(...data.context.pausedMessages.map(journalEntry));
@@ -2277,6 +2276,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     main.classList.toggle("inspecting-map", inspectingMap);
     main.classList.toggle("in-game-panel", inGamePanel);
     main.classList.toggle("intro", intro);
+    main.classList.toggle("in-store", !!menu?.store);
     mainView.classList.toggle("shop-view", !!menu?.store && !menu.store.home && !menu.store.inspectOnly);
     hud.hidden = !showWorld || !world;
     if (hud.hidden) monsterHealth.hidden = true;
@@ -4110,6 +4110,16 @@ function scrollMenuRowIntoView(row, scrollArea) {
     else if (bounds.bottom > screen.bottom) scrollArea.scrollTop += bounds.bottom - screen.bottom;
 }
 
+function renderStoreSummary(summary, { store, rows }) {
+    summary.textContent = store.home ? "" : storeSummary(store);
+    if (rows.length) {
+        const hint = document.createElement("span");
+        hint.textContent = store.itemActions ? "Choose an action or another item." : "Tap an item or press its key.";
+        summary.append(hint);
+    }
+    summary.hidden = !summary.textContent;
+}
+
 function renderMenu(state, description = state?.description ?? "") {
     const { screen: menuScreen, description: menuDescription, rows: menuRows,
         sections: menuSections, summary: menuSummary, items: menuItems, empty: menuEmpty } = activeList;
@@ -4141,9 +4151,8 @@ function renderMenu(state, description = state?.description ?? "") {
         (!state.store && state.selectionTitle !== previous.selectionTitle) || state.title !== previous.title ||
         state.options !== previous.options || state.prompt !== previous.prompt;
     const previousScroll = activeList.scrollArea.scrollTop;
-    const showGold = state.store && !state.store.home;
     menuSections.hidden = (state.sections?.length ?? 0) <= 1;
-    const scrollItems = saveSlots || showGold || !menuSections.hidden;
+    const scrollItems = saveSlots || !!state.store || !menuSections.hidden;
     menuScreen.classList.toggle("scroll-menu-items", scrollItems);
     const scrollArea = scrollItems ? menuItems : menuScreen;
     activeList.scrollArea = scrollArea;
@@ -4152,10 +4161,13 @@ function renderMenu(state, description = state?.description ?? "") {
     const results = query ? knowledgeResults(state.rows, query) : undefined;
     const rows = results?.visible ?? (state.search ? state.rows.filter(row => row.sectionOnly) : state.rows);
     const raceSummary = !state.choice && state.birth?.className && state.birth.race;
-    const summary = state.burden || raceSummary || (showGold ? storeSummary(state.store) : "");
-    menuSummary.textContent = results?.count ?
-        `${results.count} ${results.count === 1 ? "match" : "matches"}` : summary;
-    menuSummary.hidden = !menuSummary.textContent;
+    if (state.store) {
+        renderStoreSummary(menuSummary, state);
+    } else {
+        menuSummary.textContent = results?.count ?
+            `${results.count} ${results.count === 1 ? "match" : "matches"}` : state.burden || raceSummary || "";
+        menuSummary.hidden = !menuSummary.textContent;
+    }
     menuSections.replaceChildren(...(state.sections ?? []).map((section) => {
         const button = makeInput("menu-section", section.id, section.label);
         button.disabled = (section.active && state.useItems === undefined) || section.enabled === false;

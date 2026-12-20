@@ -1060,17 +1060,20 @@ main:not(.dpad-controls) #message-recall { grid-area: 1 / 2; }
 .shop-view {
     --journal-track: var(--journal-height);
 }
-.shop-view :is(#journal, #message-pause) {
+main:not(.dpad-controls) .shop-view {
+    --journal-track: calc(var(--journal-height) + 0.5rem + 1px);
+}
+.shop-view :is(#message-row, #message-pause) {
     height: auto;
     grid-template-rows: minmax(0, 1fr);
     margin: 0;
-    padding-inline: 0.625rem;
     border: 0;
     border-top: 1px solid var(--border);
     border-radius: 0 0 0.4375rem 0.4375rem;
     background: var(--page);
 }
-.shop-view #journal { padding-block: 0.25rem; }
+.shop-view #journal { height: auto; margin: 0; padding: 0.25rem 0.625rem; }
+.shop-view #message-pause { padding-inline: 0.625rem; }
 .shop-view #paused-message { max-height: var(--journal-text-height); overscroll-behavior: contain; }
 
 .in-world #journal {
@@ -1981,6 +1984,15 @@ main.inscribing #text-title { font-size: 1rem; }
 .menu-rows button:has(> kbd) { grid-template-columns: minmax(0, 1fr) fit-content(40%) auto; }
 .menu-rows button > kbd { grid-area: 1 / 3; font-size: 0.6875rem; }
 .menu-rows button:has(> kbd) > .price { grid-area: 1 / 2; }
+.in-store #menu-screen .menu-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 0.5rem;
+}
+.in-store .menu-rows button:has(> kbd) { grid-template-columns: auto minmax(0, 1fr) fit-content(40%); }
+.in-store .menu-rows button > kbd { grid-area: 1 / 1; min-width: 1.375rem; text-align: center; }
+.in-store .menu-rows button:has(> kbd) > .price { grid-area: 1 / 3; font-variant-numeric: tabular-nums; }
 .birth-menu .menu-rows button:has(> .key-hint), #outcome-actions button:has(> .key-hint) { grid-template-columns: minmax(0, 1fr); }
 .birth-menu .menu-rows button > .key-hint { grid-area: auto; }
 .save-slot-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; gap: 0.25rem; }

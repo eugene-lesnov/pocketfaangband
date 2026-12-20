@@ -9054,7 +9054,7 @@ index 1dbecbb..c0fa656 100644
  	textblock_free(tb);
  	object_list_free(list);
 diff --git a/src/ui-object.c b/src/ui-object.c
-index b19545e..929ce19 100644
+index b19545e..2425081 100644
 --- a/src/ui-object.c
 +++ b/src/ui-object.c
 @@ -131,6 +131,15 @@ wchar_t object_char(const struct object *obj)
@@ -9195,7 +9195,7 @@ index b19545e..929ce19 100644
 +				int weight = obj->number * object_weight_one(obj);
 +				strnfmt(detail, sizeof(detail), "%d.%d lb", weight / 10, weight % 10);
 +			}
-+			if (olist_mode & OLIST_PRICE) {
++			if ((olist_mode & OLIST_PRICE) && !OPT(player, birth_no_selling)) {
 +				struct store *store = store_at(cave, player->grid);
 +				if (store)
 +					strnfmt(price, sizeof(price), "%d au total",
