@@ -568,7 +568,7 @@ function applyControlMode() {
     mapLists.after(openMenu);
     mapLists.append(mapInfoActions, mapListActions);
     updateMapListsDisclosure();
-    for (const [content, button] of [[hudHeader, vitals], [hudEffects, hudSummary], [journal, messageRecall]]) {
+    for (const [content, button] of [[hudHeader, vitals], [hudEffects, hudSummary]]) {
         if (dpad) button.prepend(content);
         else button.before(content);
     }
@@ -2157,6 +2157,9 @@ function updatePrompt() {
     const showResult = context.actionMessages?.length && !openPanel &&
         (context.newMessages || (!activeList.screen.hidden && (menu?.store || menu?.pickup)));
     const showJournal = !hud.hidden || showResult || mainView.classList.contains("shop-view");
+    const journalParent = dpad || !hud.hidden ? messageRecall : messageRow;
+    if (journal.parentElement !== journalParent) journalParent.prepend(journal);
+    messageRecall.hidden = !commandPrompt.hidden;
     const hasMessages = updateJournal(dpad && !hud.hidden ? commandText : "");
     journal.hidden = !commandPrompt.hidden || !inspectionPanel.hidden || !showJournal || saveNotice ||
         (menu?.title === "Screen dump" && !hasMessages);
