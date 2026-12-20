@@ -4955,7 +4955,7 @@ index 7c7cf27..6db86af 100644
  	while (cmds_all[len].len && cmds_all[len].menu_level == 0) {
  		len++;
 diff --git a/src/ui-curse.c b/src/ui-curse.c
-index 078a7c9..35d07a8 100644
+index 078a7c9..ebecde8 100644
 --- a/src/ui-curse.c
 +++ b/src/ui-curse.c
 @@ -22,6 +22,9 @@
@@ -4997,7 +4997,7 @@ index 078a7c9..35d07a8 100644
 +		my_strcap(description);
 +		textblock *text = textblock_new();
 +		textblock_append(text, "%s.", description);
-+		web_set_menu_description(textblock_text(text));
++		web_set_menu_description(text);
 +		textblock_free(text);
 +	}
 +}
@@ -7650,7 +7650,7 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..ce6c714 100644
+index 1182f0e..706a9fe 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,174 @@
@@ -7819,7 +7819,7 @@ index 1182f0e..ce6c714 100644
 +	const char *price, char key, bool enabled);
 +void web_set_menu_row_color(int attr, bool unaffordable);
 +void web_set_menu_spell(const char *info, int attr);
-+void web_set_menu_description(const wchar_t *description);
++void web_set_menu_description(struct textblock *tb);
 +void web_menu_action(int key, const char *label);
 +void web_set_tiles(uint8_t id);
 +void web_resize_map(void);
@@ -10293,7 +10293,7 @@ index c37ae2d..6a6f0bb 100644
  	screen_save_depth--;
  }
 diff --git a/src/ui-player-properties.c b/src/ui-player-properties.c
-index 96e1551..4f6a158 100644
+index 96e1551..1f05f13 100644
 --- a/src/ui-player-properties.c
 +++ b/src/ui-player-properties.c
 @@ -79,6 +79,7 @@ static void view_ability_display(struct menu *menu, int oid, bool cursor,
@@ -10328,7 +10328,7 @@ index 96e1551..4f6a158 100644
 +	if (m->cursor >= 0 && m->cursor < m->count) {
 +		textblock *text = textblock_new();
 +		textblock_append(text, "%s", choices[m->cursor].desc);
-+		web_set_menu_description(textblock_text(text));
++		web_set_menu_description(text);
 +		textblock_free(text);
 +	}
 +}
@@ -10361,7 +10361,7 @@ index 96e1551..4f6a158 100644
  	region_erase_bordered(&loc);
  	menu_layout(&menu, &loc);
  
-@@ -237,6 +272,19 @@ static void gain_spec_menu_browser(int oid, void *data, const region *loc)
+@@ -237,6 +272,25 @@ static void gain_spec_menu_browser(int oid, void *data, const region *loc)
  	text_out_wrap = 0;
  }
  
@@ -10373,7 +10373,13 @@ index 96e1551..4f6a158 100644
 +	web_set_menu_title("Learn specialty");
 +	for (int i = 0; i < m->count; ++i) {
 +		const struct player_ability *ability = lookup_ability("player", data->specialties[i], 0);
-+		web_add_menu_row(i, ability->name, ability->desc, NULL, gain_spec_tag(m, i), true);
++		web_add_menu_row(i, ability->name, NULL, NULL, gain_spec_tag(m, i), true);
++		if (i == m->cursor) {
++			textblock *text = textblock_new();
++			textblock_append_c(text, COLOUR_DEEP_L_BLUE, "%s", ability->desc);
++			web_set_menu_description(text);
++			textblock_free(text);
++		}
 +	}
 +}
 +#endif
@@ -10381,21 +10387,21 @@ index 96e1551..4f6a158 100644
  /**
   * Display list available specialties.
   */
-@@ -294,8 +342,13 @@ bool textui_gain_spec_menu(int *pick)
+@@ -294,7 +348,13 @@ bool textui_gain_spec_menu(int *pick)
  	menu.title = buf;
  	menu_setpriv(&menu, d->spec_known, d);
  	loc.page_rows = d->spec_known + 2;
 +#ifdef __EMSCRIPTEN__
 +	menu.web_render = web_render_specialties;
++	menu.web_layout = WEB_MENU_LIST;
 +	menu.web_no_keyboard = true;
 +#else
  	menu.browse_hook = gain_spec_menu_browser;
- 	menu.flags = MN_DBL_TAP;
 +#endif
+ 	menu.flags = MN_DBL_TAP;
  	region_erase_bordered(&loc);
  	menu_layout(&menu, &loc);
- 
-@@ -320,6 +373,8 @@ bool textui_gain_spec_menu(int *pick)
+@@ -320,6 +380,8 @@ bool textui_gain_spec_menu(int *pick)
  	if (evt.type != EVT_ESCAPE)
  		*pick = d->selected_spec;
  
@@ -10404,7 +10410,7 @@ index 96e1551..4f6a158 100644
  	/* Load screen */
  	screen_load();
  
-@@ -336,6 +391,19 @@ bool textui_gain_spec_menu(int *pick)
+@@ -336,6 +398,19 @@ bool textui_gain_spec_menu(int *pick)
   */
  void textui_interact_with_specialties(void)
  {
@@ -10424,7 +10430,7 @@ index 96e1551..4f6a158 100644
  	ui_event answer;
  
  	/* Interact and choose. */
-@@ -357,4 +425,5 @@ void textui_interact_with_specialties(void)
+@@ -357,4 +432,5 @@ void textui_interact_with_specialties(void)
  		if (answer.key.code == ESCAPE)
  			break;
  	}
@@ -10953,7 +10959,7 @@ index 68f66c6..8039486 100644
  void predict_score(bool allow_scrolling);
  
 diff --git a/src/ui-spell.c b/src/ui-spell.c
-index 2a169aa..f0b4651 100644
+index 2a169aa..6ed99dc 100644
 --- a/src/ui-spell.c
 +++ b/src/ui-spell.c
 @@ -27,6 +27,8 @@
@@ -11182,7 +11188,7 @@ index 2a169aa..f0b4651 100644
 +
 +static void web_spell_text_out(uint8_t attr, const char *text)
 +{
-+	textblock_append(web_spell_text, "%s", text);
++	textblock_append_c(web_spell_text, attr, "%s", text);
 +}
 +
 +static bool web_spell_self_damage(struct effect *effect, int *low, int *high)
@@ -11255,7 +11261,7 @@ index 2a169aa..f0b4651 100644
 +			spell_describe(index);
 +			if (*cost) text_out("\n%s.", cost);
 +			text_out_hook = previous_hook;
-+			web_set_menu_description(textblock_text(web_spell_text));
++			web_set_menu_description(web_spell_text);
 +			textblock_free(web_spell_text);
 +			web_spell_text = NULL;
 +		}
