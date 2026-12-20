@@ -2267,9 +2267,8 @@ static unsigned map_actions(struct loc grid, struct monster *mon, struct object 
     return actions;
 }
 
-EM_JS(void, set_map_cell, (int x, int y, const char *description, bool here, bool menu, bool on_exit), {
+EM_JS(void, set_map_cell, (int x, int y, const char *description, bool here, bool menu), {
     const mapCell = { x, y, here: !!here, description: UTF8ToString(description) };
-    if (on_exit) mapCell.onExit = true;
     if (menu) mapCell.actions = [];
     Module['inputContext'] = { mapCell };
 });
@@ -2400,14 +2399,17 @@ static void describe_map_cell(int x, int y, struct loc grid, bool menu, unsigned
     char coordinates[32], description[224];
     coords_desc(coordinates, sizeof(coordinates), grid.y, grid.x);
     strnfmt(description, sizeof(description), "%s%s%s, %s.", phrase, article, name, coordinates);
-    bool on_exit = here && (square_isupstairs(player->cave, grid) || square_isdownstairs(player->cave, grid));
-    set_map_cell(x, y, description, here, menu, on_exit);
+    set_map_cell(x, y, description, here, menu);
     if (!menu) return;
     unsigned untargeted = actions & ~nearby[DIR_TARGET].actions;
     describe_map_actions(x, y, 0, untargeted);
     if (here) {
         if (!player->timed[TMD_COMMAND]) {
             struct exit_routes routes = known_exit_routes(player->cave, grid);
+            if (!routes.up && (actions & (1U << MAP_GO_UP)))
+                routes.up = square_ispath(player->cave, grid) ? "Path to less danger" : "Up staircase";
+            if (!routes.down && (actions & (1U << MAP_GO_DOWN)))
+                routes.down = square_ispath(player->cave, grid) ? "Path to greater danger" : "Down staircase";
             if (routes.up) add_exit_route(MAP_NAVIGATE_UP, routes.up, '<');
             if (routes.down) add_exit_route(MAP_NAVIGATE_DOWN, routes.down, '>');
         }
@@ -2538,6 +2540,12 @@ bool web_act_on_map_cell(int x, int y, int action)
     if (action == MAP_NAVIGATE_UP || action == MAP_NAVIGATE_DOWN) {
         if (!loc_eq(grid, player->grid) || player->timed[TMD_COMMAND]) return false;
         bool down = action == MAP_NAVIGATE_DOWN;
+        struct exit_routes routes = known_exit_routes(player->cave, grid);
+        if (!(down ? routes.down : routes.up)) {
+            if (down ? square_isdownstairs(player->cave, grid) : square_isupstairs(player->cave, grid))
+                msg("You are already on the %s.", square_apparent_name(player->cave, grid));
+            return false;
+        }
         return key_confirm_command(down ? '>' : '<') &&
             queue_map_command(down ? CMD_NAVIGATE_DOWN : CMD_NAVIGATE_UP, grid);
     }

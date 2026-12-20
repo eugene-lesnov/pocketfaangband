@@ -2075,16 +2075,7 @@ function updatePrompt() {
     if (!messagePause.hidden) return;
     const dpad = usesDpad();
     const mapCell = context.mapCell;
-    let cellDescription = playerActionsTrigger ? "" : mapCell?.description;
-    if (routeMenuTrigger && mapCell?.actions) {
-        const currentExit = mapCell.onExit && mapCell.actions.find((action) =>
-            !action.exitRoute && [keyCode("<"), keyCode(">")].includes(action.key));
-        if (currentExit && !mapCell.actions.some((action) => action.exitRoute && action.key === currentExit.key)) {
-            cellDescription = "You are already at this exit. No other known exits in this direction.";
-        } else if (!mapCell.actions.some((action) => action.exitRoute)) {
-            cellDescription = "No known staircases or paths.";
-        }
-    }
+    const cellDescription = playerActionsTrigger ? "" : mapCell?.description;
     let text = cellDescription || context.prompt || (menu?.options ? undefined : menu?.prompt);
     if (dpad && mapDirectionAction) text = mapActionDirection.textContent;
     if (dpad && isTargeting()) text = dpadTargetPrompt();
@@ -3688,7 +3679,7 @@ function inMapActionMenu(action) {
 }
 
 function makeExitRouteButton(symbol) {
-    const { actions, onExit } = context.mapCell;
+    const { actions } = context.mapCell;
     const key = keyCode(symbol);
     const route = actions.find((action) => action.exitRoute && action.key === key);
     const label = route?.label ?? (symbol === "<" ? "Up staircase or path to less danger" : "Down staircase or path to greater danger");
@@ -3697,10 +3688,7 @@ function makeExitRouteButton(symbol) {
     button.disabled = !route;
     button.setAttribute("aria-label", `Walk to the nearest ${label.toLowerCase()}`);
     setKeyHint(button, symbol);
-    if (!route) {
-        const standingHere = onExit && actions.some((action) => !action.exitRoute && action.key === key);
-        button.setAttribute("aria-description", standingHere ? "You are here" : "No known staircase or path");
-    }
+    if (!route) button.setAttribute("aria-description", "No known staircase or path");
     return button;
 }
 
