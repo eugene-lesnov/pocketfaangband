@@ -3322,7 +3322,7 @@ index 8798c05..89ed1b4 100644
  	/*
  	 * Dispatch effects for transitions.  Use source_player() as the
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..2f49911 100644
+index d64a083..489ce3c 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
 @@ -23,6 +23,7 @@
@@ -3344,7 +3344,17 @@ index d64a083..2f49911 100644
   */
  void take_hit(struct player *p, int dam, const char *kb_str)
  {
-@@ -354,7 +353,9 @@ void take_hit(struct player *p, int dam, const char *kb_str)
+@@ -309,6 +308,9 @@ void take_hit(struct player *p, int dam, const char *kb_str)
+ 
+ 	/* Hurt the player */
+ 	p->chp -= dam;
++#ifdef __EMSCRIPTEN__
++	web_note_damage(dam);
++#endif
+ 
+ 	/* Specialty Ability Fury */
+ 	if (player_has(p, PF_FURY)) {
+@@ -354,7 +356,9 @@ void take_hit(struct player *p, int dam, const char *kb_str)
  			} else {
  				/* Note death */
  				msgt(MSG_DEATH, "You die.");
@@ -3354,7 +3364,7 @@ index d64a083..2f49911 100644
  
  				/* No longer a winner */
  				p->total_winner = false;
-@@ -824,7 +825,7 @@ void player_update_light(struct player *p)
+@@ -824,7 +828,7 @@ void player_update_light(struct player *p)
  				if (obj->timeout == 0) obj->timeout++;
  			} else if (obj->timeout == 0) {
  				/* The light is now out */
@@ -3363,7 +3373,7 @@ index d64a083..2f49911 100644
  				msg("Your light has gone out!");
  
  				/* If it's a torch, now is the time to delete it */
-@@ -839,7 +840,7 @@ void player_update_light(struct player *p)
+@@ -839,7 +843,7 @@ void player_update_light(struct player *p)
  				}
  			} else if ((obj->timeout < 50) && (!(obj->timeout % 20))) {
  				/* The light is getting dim */
@@ -3372,7 +3382,7 @@ index d64a083..2f49911 100644
  				msg("Your light is growing faint.");
  			}
  		}
-@@ -919,6 +920,10 @@ bool player_attack_random_monster(struct player *p)
+@@ -919,6 +923,10 @@ bool player_attack_random_monster(struct player *p)
  		const struct monster *mon = square_monster(cave, grid);
  		if (mon && !monster_is_camouflaged(mon)) {
  			p->upkeep->energy_use = z_info->move_energy;
@@ -3383,7 +3393,7 @@ index d64a083..2f49911 100644
  			msg("You angrily lash out at a nearby foe!");
  			py_attack(p, grid);
  			return true;
-@@ -941,7 +946,7 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
+@@ -941,7 +949,7 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
  		if (randint0(100) < chance) {
  			/* Hack - only permanent with high chance (no-mana casting) */
  			bool perm = (randint0(100) < chance / 2) && (chance >= 50);
@@ -3392,7 +3402,7 @@ index d64a083..2f49911 100644
  			player_stat_dec(p, STAT_CON, perm);
  		}
  	}
-@@ -1010,7 +1015,14 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
+@@ -1010,7 +1018,14 @@ void player_over_exert(struct player *p, int flag, int chance, int amount)
  				strnfmt(dam_text, sizeof(dam_text),
  					" (%d)", dam);
  			}
@@ -3407,7 +3417,7 @@ index d64a083..2f49911 100644
  			take_hit(p, dam, "over-exertion");
  		}
  	}
-@@ -1073,7 +1085,14 @@ void player_take_terrain_damage(struct player *p, struct loc grid)
+@@ -1073,7 +1088,14 @@ void player_take_terrain_damage(struct player *p, struct loc grid)
  			strnfmt(dam_text, sizeof(dam_text), " (%d)",
  				dam_reduced);
  		}
@@ -3422,7 +3432,7 @@ index d64a083..2f49911 100644
  		inven_damage(p, PROJ_FIRE, dam_taken);
  	}
  	take_hit(p, dam_reduced, square_feat(cave, grid)->die_msg);
-@@ -1131,6 +1150,10 @@ void player_fall_off_cliff(struct player *p)
+@@ -1131,6 +1153,10 @@ void player_fall_off_cliff(struct player *p)
  	int i, dam;
  	struct level *lev = &world->levels[p->place];
  
@@ -3433,7 +3443,7 @@ index d64a083..2f49911 100644
  	msg(square_feat(cave, p->grid)->hurt_msg);
  
  	/* Where we fell from */
-@@ -1240,11 +1263,15 @@ bool player_get_resume_normal_shape(struct player *p, struct command *cmd)
+@@ -1240,11 +1266,15 @@ bool player_get_resume_normal_shape(struct player *p, struct command *cmd)
  {
  	if (player_is_shapechanged(p)) {
  		msg("You cannot do this while in %s form.", p->shape->name);
@@ -3449,7 +3459,7 @@ index d64a083..2f49911 100644
  
  		// Change back to normal shape
  		if (answer == 'y' || answer == 'r') {
-@@ -1706,6 +1733,18 @@ void player_resting_step_turn(struct player *p)
+@@ -1706,6 +1736,18 @@ void player_resting_step_turn(struct player *p)
  	player_turns_rested++;
  }
  
@@ -3468,7 +3478,7 @@ index d64a083..2f49911 100644
  /**
   * Handle the conditions for conditional resting (resting with the REST_
   * constants).
-@@ -1720,14 +1759,7 @@ void player_resting_complete_special(struct player *p)
+@@ -1720,14 +1762,7 @@ void player_resting_complete_special(struct player *p)
  			/* Stop resting */
  			disturb(p);
  	} else if (p->upkeep->resting == REST_COMPLETE) {
@@ -3484,7 +3494,7 @@ index d64a083..2f49911 100644
  			/* Stop resting */
  			disturb(p);
  	} else if (p->upkeep->resting == REST_SOME_POINTS) {
-@@ -1839,6 +1871,16 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+@@ -1839,6 +1874,16 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
  	p->upkeep->create_stair = 0;
  }
  
@@ -3501,7 +3511,7 @@ index d64a083..2f49911 100644
  /*
   * Take care of bookkeeping after moving the player with monster_swap().
   *
-@@ -1851,6 +1893,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
+@@ -1851,6 +1896,9 @@ void player_place(struct chunk *c, struct player *p, struct loc grid)
  void player_handle_post_move(struct player *p, bool eval_trap,
  		bool is_involuntary)
  {
@@ -3511,7 +3521,7 @@ index d64a083..2f49911 100644
  	/* Handle store doors, or notice objects */
  	if (square_isshop(cave, p->grid)) {
  		if ((player_is_shapechanged(p) &&
-@@ -1862,12 +1907,11 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1862,12 +1910,11 @@ void player_handle_post_move(struct player *p, bool eval_trap,
  		if (is_involuntary) {
  			cmdq_flush();
  		}
@@ -3529,7 +3539,7 @@ index d64a083..2f49911 100644
  	} else {
  		if (is_involuntary) {
  			cmdq_flush();
-@@ -1904,6 +1948,107 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1904,6 +1951,107 @@ void player_handle_post_move(struct player *p, bool eval_trap,
  	search(p);
  }
  
@@ -3637,7 +3647,7 @@ index d64a083..2f49911 100644
  /*
   * Something has happened to disturb the player.
   *
-@@ -1914,17 +2059,25 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1914,17 +2062,25 @@ void player_handle_post_move(struct player *p, bool eval_trap,
   */
  void disturb(struct player *p)
  {
@@ -3665,7 +3675,7 @@ index d64a083..2f49911 100644
  		p->upkeep->running = 0;
  		mem_free(p->upkeep->steps);
  		p->upkeep->steps = NULL;
-@@ -1944,6 +2097,25 @@ void disturb(struct player *p)
+@@ -1944,6 +2100,25 @@ void disturb(struct player *p)
  	event_signal(EVENT_INPUT_FLUSH);
  }
  
@@ -3691,7 +3701,7 @@ index d64a083..2f49911 100644
  /**
   * Search for traps or secret doors
   */
-@@ -1963,9 +2135,11 @@ void search(struct player *p)
+@@ -1963,9 +2138,11 @@ void search(struct player *p)
  
  			/* Secret doors */
  			if (square_issecretdoor(cave, grid)) {
@@ -3705,7 +3715,7 @@ index d64a083..2f49911 100644
  			}
  
  			/* Traps on chests */
-@@ -1978,7 +2152,8 @@ void search(struct player *p)
+@@ -1978,7 +2155,8 @@ void search(struct player *p)
  				if (obj->known->pval != obj->pval) {
  					msg("You have discovered a trap on the chest!");
  					obj->known->pval = obj->pval;
@@ -7640,10 +7650,10 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..66f17c0 100644
+index 1182f0e..ce6c714 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,173 @@
+@@ -24,6 +24,174 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7681,6 +7691,7 @@ index 1182f0e..66f17c0 100644
 +void web_mark_next_explore_stop_message(void);
 +void web_mark_explore_stop_message(void);
 +void web_mark_incoming_hit(void);
++void web_note_damage(int damage);
 +void web_add_journal_message(const char *message);
 +bool web_confirm_cast(struct command *cmd, const char *warning, const char *prompt);
 +void web_set_quantity_action(const char *action);
@@ -7817,7 +7828,7 @@ index 1182f0e..66f17c0 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +234,10 @@ struct command_list
+@@ -67,6 +235,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7828,7 +7839,7 @@ index 1182f0e..66f17c0 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +275,7 @@ ui_event inkey_m(void);
+@@ -104,6 +276,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7836,7 +7847,7 @@ index 1182f0e..66f17c0 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +286,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +287,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);

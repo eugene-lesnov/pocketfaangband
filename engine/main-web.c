@@ -80,6 +80,10 @@ static bool checkpoint_dirty;
 static bool checkpoint_failed;
 static uint32_t checkpoint_energy = UINT32_MAX;
 static const struct player_shape *checkpoint_shape;
+static uint32_t damage_energy;
+static int pending_damage;
+static int last_damage;
+static unsigned damage_sequence;
 static int forced_turns;
 static int forced_start_hp;
 static bool was_paralyzed;
@@ -262,6 +266,12 @@ EM_JS(void, web_mark_incoming_hit, (void), {
     const message = Module['actionMessages'].at(-1);
     if (message) message.incomingHit = true;
 });
+
+void web_note_damage(int damage)
+{
+    pending_damage += damage;
+    damage_sequence++;
+}
 
 EM_JS(void, append_action_message, (const char *message, int type, const char *color, bool notice, bool recovery, bool attack, bool warning), {
     const entries = Module['actionMessages'];
@@ -1607,8 +1617,9 @@ enum { LOW_LIGHT_FUEL = 50 };
 EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, const char *hp_color,
         int sp, int max_sp, const char *sp_color, int ac, int level, bool low_hp,
         bool magic, const char *speed, const char *speed_color, int x, int y,
-        const char *last_message, int repeat_count, bool roguelike, bool commands), {
+        const char *last_message, int repeat_count, bool roguelike, bool commands, int damage, unsigned damage_id), {
     Module['sendWorld']({ placeId: place_id, place: UTF8ToString(place), hp, maxHp: max_hp, sp, maxSp: max_sp, ac, level, lowHp: !!low_hp,
+        damage, damageId: damage_id,
         hpColor: UTF8ToString(hp_color), spColor: UTF8ToString(sp_color),
         magic: !!magic, speed: UTF8ToString(speed), speedColor: UTF8ToString(speed_color),
         x, y, roguelike: !!roguelike,
@@ -1879,16 +1890,22 @@ static void publish_world(bool commands)
     publish_monster_health();
     prt_speed_aux(speed, sizeof(speed), &speed_attr);
     web_text_color(speed_color, sizeof(speed_color), speed_attr);
+
+    if (player->total_energy != damage_energy) last_damage = 0;
+    if (commands) {
+        publish_quick_actions();
+        if (pending_damage) last_damage = pending_damage;
+        pending_damage = 0;
+        damage_energy = player->total_energy;
+    }
     web_text_color(hp_color, sizeof(hp_color), hp_attr);
     web_text_color(sp_color, sizeof(sp_color), player_sp_attr(player));
-
-    if (commands) publish_quick_actions();
     send_world(player->place, level_name(&world->levels[player->place]), player->chp, player->mhp, hp_color,
         player->csp, player->msp, sp_color, player->known_state.ac + player->known_state.to_a,
         player->lev, hp_attr == COLOUR_RED, magic, speed, speed_color,
         player->grid.x - map->offset_x, player->grid.y - map->offset_y,
         messages_num() ? message_str(0) : NULL, message_count(0),
-        OPT(player, rogue_like_commands), commands);
+        OPT(player, rogue_like_commands), commands, pending_damage ? pending_damage : last_damage, damage_sequence);
 }
 
 static double last_interrupt_poll;

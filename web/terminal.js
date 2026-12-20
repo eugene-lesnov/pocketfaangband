@@ -62,6 +62,7 @@ const feelingDanger = document.querySelector("#feeling-danger");
 const feelingTreasure = document.querySelector("#feeling-treasure");
 const hp = document.querySelector("#hp");
 const hpValue = document.querySelector("#hp-value");
+const hpDamage = document.querySelector("#hp-damage");
 const sp = document.querySelector("#sp");
 const spValue = document.querySelector("#sp-value");
 const acValue = document.querySelector("#ac-value");
@@ -472,6 +473,8 @@ let pendingInput;
 let checkpointFocus;
 let stopTimer;
 let speedHighlightTimer;
+let damageHighlightTimer;
+let lastDamageId;
 let saveNoticeTimer;
 let running = false;
 let runMode = false;
@@ -962,12 +965,25 @@ function renderWorld(state, previousSpeed) {
     if (!hud.hidden) renderHudSummary(state, previousSpeed);
     renderResource(hp, hpValue, state.hp, state.maxHp, state.hpColor);
     hp.classList.toggle("low", state.lowHp);
+    hpDamage.hidden = !state.damage;
+    if (!state.damage) {
+        hp.classList.remove("hit");
+        lastDamageId = undefined;
+    } else if (lastDamageId !== state.damageId) {
+        lastDamageId = state.damageId;
+        hpDamage.textContent = `−${state.damage}`;
+        hp.style.setProperty("--before-hit", `${Math.min(100, (state.hp + state.damage) * 100 / state.maxHp)}%`);
+        hp.classList.add("hit");
+        clearTimeout(damageHighlightTimer);
+        damageHighlightTimer = setTimeout(() => hp.classList.remove("hit"), 1200);
+    }
     renderResource(sp, spValue, state.sp, state.maxSp, state.spColor);
     sp.hidden = !state.magic;
     acValue.textContent = state.ac;
     hudCharacterLevel.textContent = state.level;
     renderMonsterHealth(state.monsterHealth);
     vitals.setAttribute("aria-label", ["Character stats", `HP ${hpValue.textContent}`,
+        state.damage && `${state.damage} damage`,
         state.magic && `SP ${spValue.textContent}`,
         `Armor class ${state.ac}`, `Level ${state.level}`]
         .filter(Boolean).join(", "));
