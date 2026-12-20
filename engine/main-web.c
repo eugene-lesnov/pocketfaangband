@@ -1480,14 +1480,11 @@ EM_JS(void, send_frame, (int map, int width, int height, const wchar_t *chars,
     Module['sendFrame'](frame);
 });
 
-EM_JS(void, send_quick_actions, (bool cast, bool fire, const char *cast_unavailable,
-        const char *fire_unavailable, bool commanding, int commanded_x, int commanded_y,
+EM_JS(void, send_quick_actions, (bool cast, bool fire, bool commanding, int commanded_x, int commanded_y,
         bool can_steal, bool can_reshape, bool can_move_house, const char *repeat), {
     Module['worldQuickActions'] = {
         cast: !!cast, fire: !!fire, commanding: !!commanding,
         commandedMonster: commanded_x >= 0 && commanded_y >= 0 ? { x: commanded_x, y: commanded_y } : undefined,
-        castUnavailable: cast_unavailable ? UTF8ToString(cast_unavailable) : "",
-        fireUnavailable: fire_unavailable ? UTF8ToString(fire_unavailable) : "",
         canSteal: !!can_steal, canReshape: !!can_reshape, canMoveHouse: !!can_move_house,
         repeat: repeat ? UTF8ToString(repeat) : "",
     };
@@ -1562,18 +1559,11 @@ static void publish_quick_actions(void)
     bool cast = has_action_item(obj_can_cast_from, locations);
     bool can_revert_to_cast = player_is_shapechanged(player) &&
         has_action_item(book_regains_spell_after_reverting, locations);
-    const char *cast_unavailable = player_is_shapechanged(player) ? "Return to normal" : NULL;
-    const char *fire_unavailable = player_is_shapechanged(player) ? "Return to normal" : NULL;
-    if (!cast_unavailable && (player->timed[TMD_BLIND] || no_light(player))) {
-        cast_unavailable = "You cannot see!";
-    } else if (!cast_unavailable && player->timed[TMD_CONFUSED]) {
-        cast_unavailable = "You are too confused!";
-    }
     const struct monster *controlled = player->timed[TMD_COMMAND] ? get_commanded_monster() : NULL;
     struct loc commanded_cell = loc(-1, -1);
     if (controlled && monster_is_obvious(controlled) && !player->timed[TMD_IMAGE])
         commanded_cell = overhead_cell(controlled->grid);
-    send_quick_actions(cast || can_revert_to_cast, can_fire_at_target(), cast_unavailable, fire_unavailable,
+    send_quick_actions(cast || can_revert_to_cast, can_fire_at_target(),
         player->timed[TMD_COMMAND] != 0, commanded_cell.x, commanded_cell.y,
         player_has(player, PF_STEAL), can_change_shape(), can_move_house(),
         web_repeat_label());
