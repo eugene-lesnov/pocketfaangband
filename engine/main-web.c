@@ -707,16 +707,43 @@ struct keypress web_show_details(textblock *tb, const char *header, int browse_k
     return choice;
 }
 
-EM_JS(void, web_set_overview, (int width, int height, bool has_region, const char *place, int exits), {
+static bool has_regional_map(void)
+{
+    return strstr(world->name, "Wilderness") && level_topography(player->place) != TOP_CAVE;
+}
+
+EM_JS(void, set_explored_bounds, (int x, int y, int width, int height), {
+    Module['inputContext'] = { explored: { x, y, width, height } };
+});
+
+bool web_start_overview(void)
+{
+    int left = player->grid.x, right = left, top = player->grid.y, bottom = top;
+    for (int y = 0; y < cave->height; y++) {
+        for (int x = 0; x < cave->width; x++) {
+            if (!square_isknown(cave, loc(x, y))) continue;
+            left = MIN(left, x);
+            right = MAX(right, x);
+            top = MIN(top, y);
+            bottom = MAX(bottom, y);
+        }
+    }
+    const term *map = angband_term[WEB_MAP_TERM];
+    set_explored_bounds((left - map->offset_x) * tile_width, (top - map->offset_y) * tile_height,
+        (right - left + 1) * tile_width, (bottom - top + 1) * tile_height);
+    return has_regional_map();
+}
+
+EM_JS(void, web_set_region, (int size, const char *place, int exits), {
     const directions = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"];
-    Module['inputContext'] = { overview: { x: 1, y: 1, width, height, hasRegion: !!has_region,
-        place: place ? UTF8ToString(place) : "", places: place ? [] : undefined,
-        exits: directions.filter((_, i) => exits & (1 << i)) } };
+    Module['inputContext'] ||= {};
+    Module['inputContext'].region = { size, place: UTF8ToString(place), places: [],
+        exits: directions.filter((_, i) => exits & (1 << i)) };
 });
 
 EM_JS(void, add_region_place, (int index, const char *name, int level, const char *topography,
         const char *color, const char *down, const char *down_color, bool player_here, bool east, bool south), {
-    Module['inputContext'].overview.places.push({ index, name: UTF8ToString(name), level,
+    Module['inputContext'].region.places.push({ index, name: UTF8ToString(name), level,
         topography: UTF8ToString(topography), color: UTF8ToString(color),
         down: down ? UTF8ToString(down) : "", downColor: down ? UTF8ToString(down_color) : "",
         playerHere: !!player_here, east: !!east, south: !!south });
@@ -1661,11 +1688,11 @@ EMSCRIPTEN_KEEPALIVE void web_message_recall(unsigned int request)
 }
 
 EM_JS(void, set_world_map_status, (int light, const char *light_source, const char *terrain, const char *terrain_color,
-        const char *clock, bool daytime, const char *danger, const char *treasure,
+        const char *clock, bool daytime, bool has_region, const char *danger, const char *treasure,
         const char *danger_color, const char *treasure_color), {
     Module['worldMapStatus'] = {
         light, lightSource: UTF8ToString(light_source), terrain: UTF8ToString(terrain), terrainColor: UTF8ToString(terrain_color),
-        clock: UTF8ToString(clock), daytime: !!daytime,
+        clock: UTF8ToString(clock), daytime: !!daytime, hasRegion: !!has_region,
         feeling: danger ? {
             danger: UTF8ToString(danger), treasure: UTF8ToString(treasure),
             dangerColor: UTF8ToString(danger_color), treasureColor: UTF8ToString(treasure_color),
@@ -1721,7 +1748,7 @@ static void publish_map_status(void)
     bool outdoors = outside();
     if (outdoors) format_game_time(clock, sizeof(clock));
     set_world_map_status(square_light(cave, grid), light_source, terrain, terrain_color, clock, outdoors && is_daytime(),
-        show_feeling ? feeling.danger : NULL, show_feeling ? feeling.treasure : NULL,
+        has_regional_map(), show_feeling ? feeling.danger : NULL, show_feeling ? feeling.treasure : NULL,
         danger_color, treasure_color);
 }
 

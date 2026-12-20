@@ -7670,7 +7670,7 @@ diff --git a/src/ui-input.h b/src/ui-input.h
 index 1182f0e..706a9fe 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,174 @@
+@@ -24,6 +24,175 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7756,7 +7756,8 @@ index 1182f0e..706a9fe 100644
 +void web_set_list_row_cell(int dx, int dy);
 +struct textblock;
 +struct keypress web_show_details(struct textblock *tb, const char *header, int browse_key);
-+void web_set_overview(int width, int height, bool has_region, const char *place, int exits);
++bool web_start_overview(void);
++void web_set_region(int size, const char *place, int exits);
 +void web_region_place(int index, const struct level *lev, int attr, struct level *down, int down_attr,
 +		bool player_here, bool east, bool south);
 +void web_set_history(const char *text);
@@ -8804,50 +8805,31 @@ index 4df90a8..57ba6ae 100644
  	}
  	mem_free(place);
  }
-@@ -1021,7 +1039,9 @@ void do_cmd_view_map(void)
+@@ -1020,8 +1038,10 @@ void do_cmd_view_map(void)
+ void do_cmd_view_map(void)
  {
++#ifndef __EMSCRIPTEN__
  	int cy, cx;
  	uint8_t w, h;
-+#ifndef __EMSCRIPTEN__
  	const char *prompt = "Hit any key to continue";
 +#endif
  	/* variables for regional map */
  	int wid, hgt;
  	int num_down, num_across, num, centre_place, next_place;
-@@ -1064,23 +1084,40 @@ void do_cmd_view_map(void)
- 	/* Display the map */
- 	display_map(&cy, &cx);
+@@ -1046,6 +1066,12 @@ void do_cmd_view_map(void)
+ 	/* Save screen */
+ 	screen_save();
  
-+#ifndef __EMSCRIPTEN__
- 	/* Show the prompt */
- 	put_str(prompt, Term->hgt - 1, Term->wid / 2 - strlen(prompt) / 2);
-+#endif
- 
- 	/* Highlight the player */
- 	Term_gotoxy(cx, cy);
- 
- 	/* Get any key */
 +#ifdef __EMSCRIPTEN__
-+	int width, height;
-+	get_minimap_dimensions(Term, cave, tile_width, tile_height, &width, &height);
-+	bool has_region = strstr(world->name, "Wilderness") && level_topography(player->place) != TOP_CAVE;
-+	web_set_overview(width, height, has_region, NULL, 0);
-+	Term_fresh();
 +	enum web_input_mode previous = web_set_input_mode(WEB_INPUT_OVERVIEW);
-+	bool show_region = inkey().code != ESCAPE && has_region;
-+	web_set_input_mode(previous);
++	if (!web_start_overview()) {
++		(void)inkey();
++	} else {
 +#else
- 	(void)anykey();
-+#endif
+ 	/* Note */
+ 	prt("Please wait...", 0, 0);
  
- 	/* Restore the tile multipliers */
- 	tile_width = w;
- 	tile_height = h;
- 
- 	/* Show regional map only if there is wilderness */
-+#ifdef __EMSCRIPTEN__
-+	if (show_region) {
-+#else
+@@ -1081,6 +1107,7 @@ void do_cmd_view_map(void)
  	if (!streq(world->name, "Hybrid Dungeon") &&
  		!streq(world->name, "Angband Dungeon") &&
  		(level_topography(player->place) != TOP_CAVE)) {
@@ -8855,20 +8837,25 @@ index 4df90a8..57ba6ae 100644
  		centre_place = player->place;
  		while (true) {
  			/* Get the adjacent levels */
-@@ -1101,14 +1138,25 @@ void do_cmd_view_map(void)
+@@ -1094,19 +1121,26 @@ void do_cmd_view_map(void)
+ 			if (lev->south) south = level_by_name(world, lev->south);
+ 			if (lev->west) west = level_by_name(world, lev->west);
+ 
++#ifdef __EMSCRIPTEN__
++			web_set_region(2 * num + 1, level_name(lev),
++				(north ? 1 : 0) | (east ? 2 : 0) | (south ? 4 : 0) | (west ? 8 : 0));
++#else
+ 			/* Flush */
+ 			Term_fresh();
+ 
+ 			/* Clear the screen */
  			Term_clear();
  
- 			/* Display the regional map */
-+#ifdef __EMSCRIPTEN__
-+			web_set_overview(2 * num + 1, 2 * num + 1, false, level_name(lev),
-+				(north ? 1 : 0) | (east ? 2 : 0) | (south ? 4 : 0) | (west ? 8 : 0));
 +#endif
+ 			/* Display the regional map */
  			regional_map(num, centre_place);
--
-+#ifdef __EMSCRIPTEN__
-+			Term_fresh();
-+			previous = web_set_input_mode(WEB_INPUT_OVERVIEW);
-+#else
+ 
++#ifndef __EMSCRIPTEN__
  			/* Wait for it */
  			put_str("Move keys to scroll, other input to continue",
  					hgt - 1, (wid - 40) / 2);
@@ -8876,12 +8863,17 @@ index 4df90a8..57ba6ae 100644
 +#endif
  			/* Get any key */
  			ke = inkey_ex();
-+#ifdef __EMSCRIPTEN__
-+			web_set_input_mode(previous);
-+#endif
  			next_place = -1;
- 			switch (ke.key.code) {
- 			case 'k':
+@@ -1135,6 +1169,9 @@ void do_cmd_view_map(void)
+ 		}
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	web_set_input_mode(previous);
++#endif
+ 	/* Load screen */
+ 	screen_load();
+ }
 diff --git a/src/ui-menu.c b/src/ui-menu.c
 index 7406698..d361f71 100644
 --- a/src/ui-menu.c

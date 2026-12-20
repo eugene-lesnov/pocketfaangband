@@ -34,6 +34,12 @@ const exportSaveIcon = document.querySelector("#export-save-icon");
 const exportSaveFilename = document.querySelector("#export-save-filename");
 const confirmExportSave = document.querySelector("#confirm-export-save");
 const viewTitle = document.querySelector("#view-title");
+const openFullMap = document.querySelector("#open-full-map");
+const openRegion = document.querySelector("#open-region");
+const mapTabs = document.querySelector("#map-tabs");
+const levelTab = document.querySelector("#level-tab");
+const regionTab = document.querySelector("#region-tab");
+const fitMap = document.querySelector("#fit-map");
 const regionalMap = document.querySelector("#regional-map");
 const regionPlaces = document.querySelector("#region-places");
 const regionPlayer = document.querySelector("#region-player");
@@ -427,15 +433,15 @@ const mapDirections = [
     { key: "9", roguelike: "u", arrow: "↗", name: "up right" },
 ];
 
-const scales = [0.75, 0.875, 1, 1.25, 1.5, 1.75];
-const mapScales = [...scales, 2, 2.25];
-const defaultZoom = scales.indexOf(1.25);
+const mapScales = [0.75, 0.875, 1, 1.25, 1.5, 1.75, 2, 2.25];
+const defaultZoom = mapScales.indexOf(1.25);
 const views = {
     terminal: {
         viewport: document.querySelector("#terminal-screen"),
+        gridElement: document.querySelector("#level-surface"),
         pre: document.querySelector("#terminal"),
+        canvas: document.querySelector("#level-tiles"),
         title: "PocketFAangband",
-        zoom: 2,
     },
     map: {
         viewport: document.querySelector("#map-screen"),
@@ -453,6 +459,8 @@ const views = {
 };
 
 let activeView = views.terminal;
+let regionSelected = false;
+let overviewCamera;
 let worker;
 let request;
 let mode;
@@ -594,9 +602,10 @@ function draw() {
         if (!showDiscoveries) discoveryArrow.hidden = true;
         if (view.viewport.hidden || (!picker.hidden && view !== views.map)) return;
         const map = view === views.map;
-        if (map && (!view.viewport.clientWidth || !view.viewport.clientHeight)) return;
-        let region = view === views.target ? view.crop : view === views.terminal ? context.overview : undefined;
-        const source = map ? view.frame : view === views.terminal ? context.overviewFrame : views.terminal.frame;
+        const level = view === views.terminal;
+        if (!view.viewport.clientWidth || !view.viewport.clientHeight) return;
+        let region = view.crop;
+        const source = map || level ? views.map.frame : views.terminal.frame;
         if (!source) return;
         if (map && world) renderPlace(world);
         const aiming = mode === "aim" && request !== undefined;
@@ -607,7 +616,7 @@ function draw() {
         const inspectionCell = map ? context.mapDetail?.cell ?? context.listSelection?.cell : undefined;
         const selected = selectedActionCell ?? inspectionCell ?? (mode === "target" && map ? context.targetCell : undefined) ??
             target ?? (map && !routeMenuTrigger ? context.mapCell : undefined);
-        const cursor = swipeAiming ? -1 : selected ? selected.y * source.width + selected.x : source.cursor;
+        const cursor = swipeAiming || level ? -1 : selected ? selected.y * source.width + selected.x : source.cursor;
         const path = (aiming || (!usesDpad() && mode === "target" && !isLooking())) && !choosingDirection && !swipeAiming && view !== views.terminal ? context.aimPath : undefined;
         const marks = map && !exploring && world?.mapStatus?.discoveries;
         const player = source.player;
@@ -630,8 +639,8 @@ function draw() {
         const focusChanged = cell?.x !== view.focusCell?.x || cell?.y !== view.focusCell?.y ||
             cell?.placeId !== view.focusCell?.placeId;
         const graphicsChanged = source.graphicsMode !== view.rendered?.graphicsMode;
-        if (map) {
-            const sizeChanged = source.width !== view.grid?.columns || source.height !== view.grid?.rows;
+        const sizeChanged = source.width !== view.grid?.columns || source.height !== view.grid?.rows;
+        if (map || level) {
             if (sizeChanged) {
                 view.grid = { x: 0, y: 0, columns: source.width, rows: source.height };
                 view.gridElement.style.setProperty("--columns", source.width);
@@ -641,12 +650,23 @@ function draw() {
                 view.gridElement.classList.toggle("tiles",
                     Boolean(graphicsModes.get(source.graphicsMode)?.atlas && source.terrainAttributes));
             }
+        }
+        if (level) {
+            layoutLevel(view, player);
+            region = visibleMapRegion(view);
+        } else if (map) {
+            if (view.restore) view.zoom = view.restore.zoom;
             updateViewZoom(view);
-            const recenter = centerPending || focusChanged || sizeChanged || graphicsChanged;
+            const recenter = !!view.restore || centerPending || focusChanged || sizeChanged || graphicsChanged;
             if (view.position && (!steadyMap || recenter || frameStop)) {
                 view.gridElement.parentElement.style.removeProperty("padding-block");
             }
-            if (cell && !frameStop && recenter) {
+            if (view.restore) {
+                const bounds = view.gridElement.getBoundingClientRect();
+                view.viewport.scrollLeft = view.restore.x * bounds.width;
+                view.viewport.scrollTop = view.restore.y * bounds.height;
+                view.restore = undefined;
+            } else if (cell && !frameStop && recenter) {
                 const reading = !listDetailsScreen.hidden;
                 centerCell(view, selected?.actions ? selected : cell,
                     inspectionCell && reading ? player : undefined, inspectionCell && !reading);
@@ -667,7 +687,7 @@ function draw() {
             const frame = cursor === source.cursor && !highlighted && !discoveries ? source :
                 { ...source, cursor, highlighted, discoveries };
             const { grid, gridElement } = renderFrame(view, frame, region);
-            if (map) {
+            if (map || level) {
                 view.gridElement.style.setProperty("--first-column", grid.x);
                 view.gridElement.style.setProperty("--first-row", grid.y);
             } else {
@@ -682,7 +702,7 @@ function draw() {
             view.mapActions = mapActions;
             view.choosing = choosing;
         }
-        if (!map) updateViewZoom(view);
+        if (view === views.target) updateViewZoom(view);
         updatePrompt();
         if (view === views.target && !view.fit && cell &&
             (centerPending || focusChanged || regionChanged || graphicsChanged || previousGrid !== view.gridElement)) {
@@ -733,13 +753,21 @@ function keepMapPosition(view, player, target, reset) {
         height: screen.height, top: screen.top, scrollTop: viewport.scrollTop, scrollLeft: viewport.scrollLeft };
 }
 
-function visibleMapRegion({ viewport, gridElement, grid: { columns, rows } }) {
+function visibleMapRegion(view) {
+    const { viewport, gridElement, grid: { columns, rows } } = view;
     const screen = viewport.getBoundingClientRect();
     const bounds = gridElement.getBoundingClientRect();
     const left = screen.left + viewport.clientLeft - bounds.left;
     const top = screen.top + viewport.clientTop - bounds.top;
     const cellWidth = bounds.width / columns;
     const cellHeight = bounds.height / rows;
+    if (view === views.map && mode === "command" && picker.hidden && !keyboardOpen && !context.mapCell) {
+        view.camera = {
+            x: (left + viewport.clientWidth / 2) / bounds.width,
+            y: (top + viewport.clientHeight / 2) / bounds.height,
+            zoom: view.zoom, width: bounds.width, height: bounds.height,
+        };
+    }
     const margin = 2;
     const x = Math.max(0, Math.floor(left / cellWidth) - margin);
     const y = Math.max(0, Math.floor(top / cellHeight) - margin);
@@ -788,16 +816,67 @@ function zoomIndex(view) {
 }
 
 function canFitView(view) {
-    return (view === views.terminal && mode === "overview") || (view === views.target && mode === "locate");
+    return view === views.target && mode === "locate";
 }
 
 function canOpenFullMap(view) {
-    return view === views.map && mode === "command" && !keyboardOpen && !openPanel;
+    return view === views.map && mode === "command" && !keyboardOpen && !openPanel &&
+        !mapDirectionAction && !world?.quickActions?.commanding;
+}
+
+function layoutLevel(view, player) {
+    const { viewport, gridElement, grid, explored, layout } = view;
+    const width = viewport.clientWidth, height = viewport.clientHeight;
+    if (!layout || layout.width !== width || layout.height !== height) {
+        gridElement.style.setProperty("--player-x", player.x);
+        gridElement.style.setProperty("--player-y", player.y);
+        viewport.style.setProperty("--zoom", 1);
+        const bounds = gridElement.getBoundingClientRect();
+        const fit = (w, h) => Math.min((width - 24) / bounds.width * grid.columns / w,
+            (height - 24) / bounds.height * grid.rows / h);
+        const minimum = fit(grid.columns, grid.rows);
+        const initial = Math.max(minimum, Math.min(2, fit(explored.width, explored.height)));
+        view.layout = { width, height, minimum, initial, maximum: Math.max(3, minimum) };
+        fitLevel(false);
+    }
+    zoomIn.disabled = view.scale >= view.layout.maximum;
+    zoomOut.disabled = view.scale <= view.layout.minimum;
+    fitMap.setAttribute("aria-label", zoomOut.disabled ? "Show explored area" : "Show entire level");
+}
+
+function fitLevel(entire) {
+    const view = views.terminal;
+    const { explored, layout, grid } = view;
+    view.scale = entire ? layout.minimum : layout.initial;
+    view.viewport.style.setProperty("--zoom", view.scale);
+    centerCell(view, entire || layout.initial === layout.minimum ?
+        { x: (grid.columns - 1) / 2, y: (grid.rows - 1) / 2 } :
+        { x: explored.x + (explored.width - 1) / 2, y: explored.y + (explored.height - 1) / 2 });
+}
+
+function zoomLevel(factor, from, to = from) {
+    const view = views.terminal;
+    const { gridElement, viewport, layout } = view;
+    if (!layout || viewport.hidden) return;
+    const next = Math.max(layout.minimum, Math.min(layout.maximum, view.scale * factor));
+    if (next === layout.minimum) {
+        fitLevel(true);
+    } else {
+        const screen = viewport.getBoundingClientRect();
+        const before = gridElement.getBoundingClientRect();
+        const x = ((from?.x ?? screen.left + screen.width / 2) - before.left) / before.width;
+        const y = ((from?.y ?? screen.top + screen.height / 2) - before.top) / before.height;
+        view.scale = next;
+        viewport.style.setProperty("--zoom", next);
+        const after = gridElement.getBoundingClientRect();
+        viewport.scrollBy(x * (after.width - before.width) + (from ? from.x - to.x : 0),
+            y * (after.height - before.height) + (from ? from.y - to.y : 0));
+    }
+    draw();
 }
 
 function updateViewZoom(view) {
     const { viewport, gridElement, grid } = view;
-    const levels = view === views.terminal ? scales : mapScales;
     const index = zoomIndex(view);
     const canFit = canFitView(view);
     if (canFit) {
@@ -811,14 +890,14 @@ function updateViewZoom(view) {
             viewport.style.setProperty("--fit-scale", view.fitScale);
             view.fitKey = key;
         }
-        if (levels[index] <= view.fitScale) view.fit = true;
+        if (mapScales[index] <= view.fitScale) view.fit = true;
     }
     const fitted = canFit && view.fit;
-    const zoomDisabled = !messagePause.hidden || isChoosing() || !inspectionPanel.hidden || mode === "overview";
+    const zoomDisabled = !messagePause.hidden || isChoosing() || !inspectionPanel.hidden;
     viewport.classList.toggle("fit-map", Boolean(fitted));
-    viewport.style.setProperty("--zoom", fitted ? 1 : levels[index]);
+    viewport.style.setProperty("--zoom", fitted ? 1 : mapScales[index]);
     zoomOut.disabled = zoomDisabled || fitted || (!canFit && index === 0 && !canOpenFullMap(view));
-    zoomIn.disabled = zoomDisabled || (!fitted && index === levels.length - 1);
+    zoomIn.disabled = zoomDisabled || (!fitted && index === mapScales.length - 1);
 }
 
 function recenterView() {
@@ -829,13 +908,13 @@ function recenterView() {
 function changeZoom(step) {
     if (!messagePause.hidden) return false;
     if (mode === "overview") {
-        return regionalMap.hidden && step > 0 && sendInput({ type: "key", code: keyCode("Escape") });
+        zoomLevel(1.3 ** step);
+        return false;
     }
     const canFit = canFitView(activeView);
     const fitted = canFit && activeView.fit;
     if (fitted && (step < 0 || activeView.fitScale === undefined)) return false;
-    const levels = activeView === views.terminal ? scales : mapScales;
-    const minimum = canFit ? levels.findIndex((scale) => scale > activeView.fitScale) : 0;
+    const minimum = canFit ? mapScales.findIndex((scale) => scale > activeView.fitScale) : 0;
     const index = fitted ? minimum - 1 : zoomIndex(activeView);
     if (canFit && index + step < minimum) {
         activeView.fit = true;
@@ -843,14 +922,13 @@ function changeZoom(step) {
         recenterView();
         return false;
     }
-    const next = Math.max(0, Math.min(levels.length - 1, index + step));
+    const next = Math.max(0, Math.min(mapScales.length - 1, index + step));
     if (fitted || next !== index) {
         activeView.fit = false;
         activeView.zoom = next;
         recenterView();
     }
-    return index + step < 0 && canOpenFullMap(activeView) &&
-        sendInput({ type: "key", code: keyCode("M") });
+    return index + step < 0 && openOverview(false, zoomCamera);
 }
 
 function renderMonsterHealth(health) {
@@ -929,7 +1007,11 @@ hudTabs.addEventListener("click", event => {
 function renderPlace(state) {
     const mapPlace = activeView === views.map ? views.map.frame?.player?.placeId : undefined;
     if (mapPlace !== undefined && mapPlace !== state.placeId) return;
-    if (currentPlace.textContent !== state.place) currentPlace.textContent = currentPlace.title = state.place;
+    if (currentPlace.textContent !== state.place) {
+        currentPlace.textContent = currentPlace.title = state.place;
+        openRegion.setAttribute("aria-label", state.mapStatus.hasRegion ? `Regional map · ${state.place}` : state.place);
+    }
+    hud.classList.toggle("has-region", state.mapStatus.hasRegion);
 }
 
 function renderHudSummary(state, previousSpeed) {
@@ -1627,6 +1709,9 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     runModeButton.setAttribute("aria-pressed", String(runMode));
     openMenu.disabled = disabled || (!command && (usesDpad() || !isLooking())) || !!openPanel || stopVisible;
     openMapLists.disabled = disabled || !mapCommandsAvailable || !context.worldView || !!mapDirectionAction;
+    openFullMap.hidden = !canOpenFullMap(activeView) || !context.worldView || stopVisible;
+    openFullMap.disabled = disabled || openFullMap.hidden;
+    openRegion.disabled = openFullMap.disabled || !world?.mapStatus.hasRegion;
     if (openMapLists.hidden || openMapLists.disabled) setMapListsOpen(false);
     mapLists.disabled = openMapLists.disabled;
     heroActions.setAttribute("aria-expanded", String(playerMenu && !routeMenu));
@@ -1658,7 +1743,6 @@ function getConfirmAction(closesScreen) {
     if (context.browseKey) return [context.browseKey, "Browse"];
     if (context.resultsList?.action) return [context.resultsList.action.key, context.resultsList.action.label];
     switch (mode) {
-        case "overview": return context.overview?.hasRegion ? ["Enter", "Regional map"] : ["Escape", "Back"];
         case "birth-review": return ["Enter", "Start game"];
         case "retire": return ["@", "Retire character and quit"];
         case "confirm": {
@@ -1746,7 +1830,7 @@ function updateTerminalControls({ disabled, outcome, resultChild, stopVisible, s
         (mode === "target" && !context.canSelect) || (!!menu && !selectedRow));
 
     updateKeyButton(cancelKey, getCancelLabel(), mode === "confirm" ? "n" : "Escape");
-    cancelKey.hidden = (closesScreen && !context.browseKey && !context.overview?.hasRegion) || mode === "victory";
+    cancelKey.hidden = (closesScreen && !context.browseKey) || mode === "victory";
 }
 
 function updateBirthControls(disabled) {
@@ -2359,7 +2443,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     views.map.viewport.setAttribute("aria-label", isLooking() ? "Look: drag to pan, tap to inspect" : "FAangband map");
 
     const showViewport = !fullScreen && !openPanel && !menu;
-    const levelOverview = mode === "overview" && regionalMap.hidden && !!context.overview && !!context.overviewFrame;
+    const levelOverview = mode === "overview" && regionalMap.hidden && !!views.map.frame?.player;
     unavailableScreen.hidden = mode === undefined || !showViewport || activeView !== views.terminal || levelOverview;
     for (const view of Object.values(views))
         view.viewport.hidden = view !== activeView || !showViewport || (view === views.terminal && !levelOverview);
@@ -2379,8 +2463,9 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     if (hud.hidden) monsterHealth.hidden = true;
     viewTitle.textContent = getViewTitle({ character, outcome });
     zoom.hidden = activeView.viewport.hidden;
+    fitMap.hidden = !levelOverview;
     for (const control of [openMenu, openMapLists, mapKeyboardToggle]) {
-        control.hidden = zoom.hidden;
+        control.hidden = zoom.hidden || levelOverview;
     }
     openMapLists.hidden ||= !usesDpad();
     if (previous !== activeView) {
@@ -2420,10 +2505,19 @@ function updateScreenContents() {
 
     updateDetailsScreen();
     helpScreen.hidden = mode !== "help";
-    regionalMap.hidden = mode !== "overview" || !context.overview?.places;
-    if (!regionalMap.hidden && regionPlaces.rendered !== context.overview) {
-        renderRegionalMap(context.overview);
-        regionPlaces.rendered = context.overview;
+    mapTabs.hidden = mode !== "overview" || !context.region;
+    if (!mapTabs.hidden) {
+        for (const tab of [levelTab, regionTab]) {
+            const selected = (tab === regionTab) === regionSelected;
+            tab.setAttribute("aria-selected", String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+        }
+    }
+    views.terminal.viewport.setAttribute("role", mapTabs.hidden ? "region" : "tabpanel");
+    regionalMap.hidden = mapTabs.hidden || !regionSelected;
+    if (!regionalMap.hidden && regionPlaces.rendered !== context.region) {
+        renderRegionalMap(context.region);
+        regionPlaces.rendered = context.region;
     }
     const textEntry = isTextEntry(mode);
     const writingText = mode === "text";
@@ -2441,13 +2535,44 @@ function updateScreenContents() {
     return { fullScreen, inGamePanel, intro, character, outcome };
 }
 
-function renderRegionalMap({ width, height, places, exits }) {
-    const center = Math.floor(width * height / 2);
-    const directions = { [center - width]: ["ArrowUp", "North"], [center - 1]: ["ArrowLeft", "West"],
-        [center + 1]: ["ArrowRight", "East"], [center + width]: ["ArrowDown", "South"] };
+function openOverview(regional, camera = views.map.camera) {
+    if (!canOpenFullMap(activeView) || !sendInput({ type: "key", code: keyCode("M"), command: true })) return false;
+    regionSelected = regional;
+    overviewCamera = camera;
+    return true;
+}
+
+function selectMapTab(tab) {
+    if (!tab || mapTabs.hidden || request === undefined) return;
+    regionSelected = tab === regionTab;
+    updateView();
+    updateControls();
+    tab.focus({ preventScroll: true });
+}
+
+openFullMap.addEventListener("click", () => openOverview(false));
+openRegion.addEventListener("click", () => openOverview(true));
+fitMap.addEventListener("click", () => {
+    if (!views.terminal.layout) return;
+    fitLevel(!zoomOut.disabled);
+    draw();
+});
+mapTabs.addEventListener("click", event => selectMapTab(event.target.closest("button")));
+mapTabs.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const first = event.key === "Home" || (event.key !== "End" && regionSelected);
+    selectMapTab(first ? levelTab : regionTab);
+});
+
+function renderRegionalMap({ size, places, exits }) {
+    const center = Math.floor(size * size / 2);
+    const directions = { [center - size]: ["ArrowUp", "North"], [center - 1]: ["ArrowLeft", "West"],
+        [center + 1]: ["ArrowRight", "East"], [center + size]: ["ArrowDown", "South"] };
     regionPlayer.hidden = !world?.place || places.some((place) => place.playerHere);
     regionPlayer.textContent = regionPlayer.hidden ? "" : `Your location · ${world.place}`;
-    regionPlaces.style.setProperty("--region-size", width);
+    regionPlaces.style.setProperty("--region-size", size);
     regionPlaces.replaceChildren(...places.map((place) => {
         const { index, name, topography, color, level, down, downColor, playerHere, east, south } = place;
         const [key, direction] = directions[index] ?? [];
@@ -2457,7 +2582,7 @@ function renderRegionalMap({ width, height, places, exits }) {
             document.createElement("div");
         node.textContent = name;
         node.style.color = gameTextColor(color);
-        node.style.gridArea = `${1 + Math.floor(index / width)} / ${1 + index % width}`;
+        node.style.gridArea = `${1 + Math.floor(index / size)} / ${1 + index % size}`;
         node.classList.toggle("east-link", east);
         node.classList.toggle("south-link", south);
         if (index === center) node.classList.add("region-center");
@@ -2811,7 +2936,7 @@ function getViewTitle({ character, outcome }) {
 
     const resultTitle = context.resultsList?.title ?? context.resultsFile?.title;
     if (resultTitle !== undefined && resultTitle !== null) return resultTitle;
-    if (mode === "overview" && context.overview?.place) return "Regional map · " + context.overview.place;
+    if (mode === "overview" && context.region) return regionSelected ? context.region.place : world.place;
     if (mode === "splash") return "FAangband";
     if (mode === "birth-review") return "Review character";
     if (character) return "Character";
@@ -2997,8 +3122,15 @@ function handleWorkerMessage({ data }) {
                 openPanel = panelTrigger = undefined;
             }
             if (changed) {
-                views.terminal.fit = data.mode === "overview";
-                views.terminal.fitKey = undefined;
+                if (data.mode === "overview") {
+                    views.terminal.explored = data.context.explored;
+                    views.terminal.layout = undefined;
+                    overviewCamera ??= views.map.camera;
+                } else {
+                    if (mode === "overview" && data.mode === "command") views.map.restore = overviewCamera;
+                    regionSelected = false;
+                    overviewCamera = undefined;
+                }
                 views.target.fit = data.mode === "locate";
                 views.target.fitKey = undefined;
                 views.target.viewport.setAttribute("aria-label", data.mode === "locate" ? "Map sector" :
@@ -3016,7 +3148,6 @@ function handleWorkerMessage({ data }) {
             if (data.mode === "save-slots" && importSaveDialog.open && !importingSave) importRequest = request;
             context = data.context;
             if (!context.mapCell?.here) routeMenuTrigger = playerActionsTrigger = undefined;
-            if (mode === "overview") context.overviewFrame = views.terminal.frame;
             if (mode === "save-slots" || data.menu?.birth?.title === "Choose race") {
                 birthNameSource = undefined;
                 birthHistoryEdited = false;
@@ -3053,6 +3184,9 @@ function handleWorkerMessage({ data }) {
             }
             updateControls();
             if (restoreSaveFocus) focusSelectedSave();
+            if (changed && mode === "overview") {
+                (regionalMap.hidden ? views.terminal.viewport : regionalMap).focus({ preventScroll: true });
+            }
             if (returningToTarget) {
                 const inspect = usesDpad() ? (isLooking() ? lookInspect : rangeInspect) : targetInspect;
                 inspect.focus({ preventScroll: true });
@@ -3321,6 +3455,10 @@ function sendInput(input) {
     }
     setMapListsOpen(false);
     if (!saveStatus.classList.contains("error")) saveStatus.hidden = true;
+    if (mode === "command" && input.type === "key" && input.code === keyCode("M")) {
+        overviewCamera = views.map.camera;
+    }
+    zoomCamera = undefined;
     const movingToCell = input.type === "map-cell" && input.mouse && !input.openMenu && context.mapCell?.canRoute &&
         input.x === context.mapCell?.x && input.y === context.mapCell?.y;
     runningFromPad = input.type === "run-direction";
@@ -5060,6 +5198,7 @@ function renderMapSwipe() {
 }
 
 document.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary && event.target !== zoomOut) zoomCamera = undefined;
     if (!event.isPrimary || !views.map.viewport.contains(event.target)) cancelMapSwipe();
 }, { capture: true });
 
@@ -5210,7 +5349,11 @@ document.addEventListener("contextmenu", (event) => {
         event.preventDefault();
 });
 
-zoomOut.addEventListener("click", () => changeZoom(-1));
+let zoomCamera;
+zoomOut.addEventListener("click", () => {
+    if (canOpenFullMap(activeView)) zoomCamera ??= views.map.camera;
+    changeZoom(-1);
+});
 zoomIn.addEventListener("click", () => changeZoom(1));
 
 function touchDistance(first, second) {
@@ -5239,7 +5382,9 @@ document.addEventListener("touchstart", (event) => {
     }
     if (event.cancelable) event.preventDefault();
     zoomDistance = !multiTouch && event.touches.length === 2 ? touchDistance(first, second) : undefined;
-    mapPanPosition = zoomDistance !== undefined && zoomViewport === mapViewport && preferences.controlMode === "swipe" ?
+    zoomCamera = zoomViewport === mapViewport ? views.map.camera : undefined;
+    const pan = zoomViewport === views.terminal.viewport || (zoomViewport === mapViewport && !usesDpad());
+    mapPanPosition = zoomDistance !== undefined && pan ?
         { x: (first.clientX + second.clientX) / 2, y: (first.clientY + second.clientY) / 2 } : undefined;
     multiTouch = true;
 }, touchOptions);
@@ -5259,6 +5404,13 @@ document.addEventListener("touchmove", (event) => {
     if (mapPanPosition) {
         const x = (first.clientX + second.clientX) / 2;
         const y = (first.clientY + second.clientY) / 2;
+        if (zoomViewport === views.terminal.viewport) {
+            const distance = touchDistance(first, second);
+            if (zoomDistance && distance) zoomLevel(distance / zoomDistance, mapPanPosition, { x, y });
+            zoomDistance = distance;
+            mapPanPosition = { x, y };
+            return;
+        }
         zoomViewport.scrollLeft += mapPanPosition.x - x;
         zoomViewport.scrollTop += mapPanPosition.y - y;
         mapPanPosition = { x, y };
@@ -5282,6 +5434,7 @@ function endTouches(event) {
     zoomDistance = undefined;
     zoomViewport = undefined;
     mapPanPosition = undefined;
+    zoomCamera = undefined;
     multiTouch = event.touches.length > 0;
 }
 
@@ -5300,12 +5453,16 @@ const viewResize = new ResizeObserver((entries) => {
     else recenterView();
 });
 for (const { viewport } of Object.values(views)) viewResize.observe(viewport);
-const mapResize = new ResizeObserver(() => {
-    if (activeView === views.map && !hud.hidden && !hud.inert) recenterView();
+const mapResize = new ResizeObserver(entries => {
+    if (activeView !== views.map || hud.hidden || hud.inert) return;
+    const { camera } = views.map;
+    if (entries.some(({ target, contentRect }) => target === document.documentElement ||
+        contentRect.width !== camera?.width || contentRect.height !== camera?.height)) recenterView();
 });
 mapResize.observe(document.documentElement);
 mapResize.observe(views.map.gridElement);
 views.map.viewport.addEventListener("scroll", draw, { passive: true });
+views.terminal.viewport.addEventListener("scroll", draw, { passive: true });
 
 function requestBackgroundSave() {
     cancelMapSwipe();
@@ -5432,6 +5589,16 @@ document.addEventListener("keydown", (event) => {
     }
     if ((event.key === "Enter" || event.key === " ") &&
         event.target instanceof Element && event.target.closest("button, a, summary")) return;
+    if (mode === "overview" && regionalMap.hidden && event.key !== "Escape") {
+        if (event.key === "Enter" && !mapTabs.hidden) {
+            event.preventDefault();
+            selectMapTab(regionTab);
+        } else if (["+", "=", "-"].includes(event.key)) {
+            event.preventDefault();
+            changeZoom(event.key === "-" ? -1 : 1);
+        }
+        return;
+    }
     if (!mapCellActions.hidden && context.mapCell.here && !mapDirectionAction && ["<", ">"].includes(event.key)) {
         event.preventDefault();
         const key = keyCode(event.key);
