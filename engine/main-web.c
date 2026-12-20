@@ -22,6 +22,7 @@
 #include "obj-info.h"
 #include "obj-knowledge.h"
 #include "obj-pile.h"
+#include "obj-properties.h"
 #include "obj-tval.h"
 #include "obj-util.h"
 #include "object.h"
@@ -926,11 +927,19 @@ EM_JS(void, web_set_character, (const char *name, const char *race, const char *
     };
 });
 
-EM_JS(void, web_character_row, (int section, const char *label, const char *value), {
+EM_JS(void, add_character_row, (int section, const char *label, const char *value, const char *color), {
     Module['characterSheet'].rows.push({
         section, label: UTF8ToString(label), value: UTF8ToString(value).trim().replace(/ +/g, " "),
+        color: UTF8ToString(color),
     });
 });
+
+void web_character_row(int section, const char *label, const char *value, int attr)
+{
+    char color[8] = "";
+    if (attr >= 0) web_text_color(color, sizeof(color), attr);
+    add_character_row(section, label, value, color);
+}
 
 EM_JS(void, web_character_stat_breakdown, (const char *base, int race_bonus, int class_bonus,
         int equipment_bonus, const char *best, bool reduced), {
@@ -1596,10 +1605,10 @@ static void publish_quick_actions(void)
 enum { LOW_LIGHT_FUEL = 50 };
 
 EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, const char *hp_color,
-        int sp, int max_sp, const char *sp_color, int ac, bool low_hp,
+        int sp, int max_sp, const char *sp_color, int ac, int level, bool low_hp,
         bool magic, const char *speed, const char *speed_color, int x, int y,
         const char *last_message, int repeat_count, bool roguelike, bool commands), {
-    Module['sendWorld']({ placeId: place_id, place: UTF8ToString(place), hp, maxHp: max_hp, sp, maxSp: max_sp, ac, lowHp: !!low_hp,
+    Module['sendWorld']({ placeId: place_id, place: UTF8ToString(place), hp, maxHp: max_hp, sp, maxSp: max_sp, ac, level, lowHp: !!low_hp,
         hpColor: UTF8ToString(hp_color), spColor: UTF8ToString(sp_color),
         magic: !!magic, speed: UTF8ToString(speed), speedColor: UTF8ToString(speed_color),
         x, y, roguelike: !!roguelike,
@@ -1653,11 +1662,10 @@ EM_JS(void, set_world_map_status, (int light, const char *light_source, const ch
 });
 
 EM_JS(void, add_world_condition, (const char *label, const char *color, const char *group, int priority,
-        bool critical, const char *description), {
-    Module['worldConditions'].push({
-        label: UTF8ToString(label), color: UTF8ToString(color), group: UTF8ToString(group),
-        hudPriority: priority, critical: !!critical, description: description ? UTF8ToString(description) : "",
-    });
+        bool critical, const char *full_label), {
+    Module['worldConditions'].push({ label: UTF8ToString(label), color: UTF8ToString(color),
+        group: UTF8ToString(group), hudPriority: priority, critical: !!critical,
+        fullLabel: full_label ? UTF8ToString(full_label) : undefined });
 });
 
 EM_JS(void, start_explore_discoveries, (int x, int y), {
@@ -1670,12 +1678,12 @@ EM_JS(void, add_explore_discovery, (int cell), {
 
 enum hud_priority { HUD_REMINDER, HUD_STUDY, HUD_NORMAL, HUD_BENEFIT, HUD_URGENT, HUD_CRITICAL };
 
-static void publish_condition(const char *label, int attr, enum hud_priority priority, const char *description)
+static void publish_condition(const char *label, int attr, enum hud_priority priority, const char *full_label)
 {
     char color[8];
     web_text_color(color, sizeof(color), attr);
     const char *group = priority >= HUD_URGENT ? "warnings" : priority == HUD_BENEFIT ? "benefits" : "other";
-    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, description);
+    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, full_label);
 }
 
 static void publish_map_status(void)
@@ -1731,16 +1739,39 @@ static enum hud_priority effect_hud_priority(int effect)
     return HUD_BENEFIT;
 }
 
+static const char *effect_full_label(int effect)
+{
+    switch (effect) {
+        case TMD_CUT:
+        case TMD_STUN:
+        case TMD_FOOD:
+        case TMD_BLOODLUST:
+        case TMD_BLIND:
+        case TMD_PARALYZED:
+        case TMD_CONFUSED:
+        case TMD_AFRAID:
+        case TMD_POISONED:
+            return NULL;
+        case TMD_BLESSED: return "Blessing";
+        case TMD_HEAL: return "Rapid Regeneration";
+        case TMD_COVERTRACKS: return "Cover Tracks";
+        default: return timed_effects[effect].desc;
+    }
+}
+
 static void publish_conditions(void)
 {
     char title[80];
     if (fmt_title(title, sizeof(title), true)) publish_condition(title, COLOUR_L_BLUE, HUD_NORMAL, NULL);
     if (player_has(player, PF_TRAP)) {
-        publish_condition(format("Traps %d/%d", player->num_traps, monster_trap_limit()),
-            COLOUR_WHITE, HUD_NORMAL, "Monster traps set on this level");
+        char traps[32];
+        int limit = monster_trap_limit();
+        strnfmt(traps, sizeof(traps), "Traps %d/%d", player->num_traps, limit);
+        publish_condition(traps, COLOUR_WHITE, HUD_NORMAL,
+            format("Monster traps set on this level (%d/%d)", player->num_traps, limit));
     }
     if (player->state.shield_on_back && equipped_item_by_slot_name(player, "arm"))
-        publish_condition("Shield on back", COLOUR_YELLOW, HUD_NORMAL, "Reduced armor class and no shield bash");
+        publish_condition("Shield on back", COLOUR_YELLOW, HUD_NORMAL, "Shield on back · Reduced armor class and no shield bash");
     const struct object *armour = dragon_breath_armour();
     if (armour && armour->timeout)
         publish_condition("Breath recharging", COLOUR_YELLOW, HUD_NORMAL, "Dragon scale mail is recharging");
@@ -1748,22 +1779,28 @@ static void publish_conditions(void)
     if (moves)
         publish_condition(format("Moves %+d", moves), COLOUR_L_TEAL, HUD_NORMAL, NULL);
     if (player->unignoring) publish_condition("Unignoring", COLOUR_WHITE, HUD_NORMAL, NULL);
-    if (player->word_recall) publish_condition("Recall", COLOUR_WHITE, HUD_NORMAL, NULL);
-    if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, NULL);
+    if (player->word_recall) publish_condition("Recall", COLOUR_WHITE, HUD_NORMAL, "Word of Recall");
+    if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, "Deep Descent");
     if (player->upkeep->new_spells) {
         bool has_book = player_book_has_unlearned_spells(player);
-        publish_condition(format("Study (%d)", player->upkeep->new_spells),
-            has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER, NULL);
+        char study[32];
+        strnfmt(study, sizeof(study), "Study (%d)", player->upkeep->new_spells);
+        publish_condition(study, has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER,
+            format("%s · %s", study, has_book ? "Book available" : "No suitable book"));
     }
-    if (player->upkeep->new_specialties)
-        publish_condition(format("Spec. (%d)", player->upkeep->new_specialties),
-            COLOUR_VIOLET, HUD_STUDY, "Specialty available");
+    if (player->upkeep->new_specialties) {
+        char specialties[32];
+        int count = player->upkeep->new_specialties;
+        strnfmt(specialties, sizeof(specialties), "Spec. (%d)", count);
+        publish_condition(specialties, COLOUR_VIOLET, HUD_STUDY,
+            format("%s available (%d)", count == 1 ? "Specialty" : "Specialties", count));
+    }
     for (int effect = 0; effect < TMD_MAX; ++effect) {
         uint8_t attr;
         const char *label = timed_effect_status(effect, &attr);
         if (!label) continue;
         char command[128];
-        const char *description = NULL;
+        const char *description = effect_full_label(effect);
         if (effect == TMD_COMMAND) {
             const struct monster *mon = get_commanded_monster();
             description = "Directions move the commanded monster";
@@ -1776,13 +1813,16 @@ static void publish_conditions(void)
         }
         publish_condition(label, attr, effect_hud_priority(effect), description);
     }
-    if (square_isdtrap(cave, player->grid)) {
-        bool edge = square_dtrap_edge(cave, player->grid);
-        publish_condition("DTrap", edge ? COLOUR_YELLOW : COLOUR_L_GREEN, HUD_NORMAL, NULL);
-    }
+    if (square_isdtrap(cave, player->grid))
+        publish_condition("DTrap", square_dtrap_edge(cave, player->grid) ? COLOUR_YELLOW : COLOUR_L_GREEN,
+            HUD_NORMAL, "Trap-detected area");
     for (int stat = 0; stat < STAT_MAX; ++stat) {
-        if (player->stat_cur[stat] < player->stat_max[stat])
-            publish_condition(format("%.3s ↓", stat_names[stat]), COLOUR_YELLOW, HUD_URGENT, NULL);
+        if (player->stat_cur[stat] < player->stat_max[stat]) {
+            char warning[16];
+            strnfmt(warning, sizeof(warning), "%.3s ↓", stat_names[stat]);
+            publish_condition(warning, COLOUR_YELLOW, HUD_URGENT,
+                format("Reduced %s", lookup_obj_property(OBJ_PROPERTY_STAT, stat)->name));
+        }
     }
 }
 
@@ -1845,7 +1885,7 @@ static void publish_world(bool commands)
     if (commands) publish_quick_actions();
     send_world(player->place, level_name(&world->levels[player->place]), player->chp, player->mhp, hp_color,
         player->csp, player->msp, sp_color, player->known_state.ac + player->known_state.to_a,
-        hp_attr == COLOUR_RED, magic, speed, speed_color,
+        player->lev, hp_attr == COLOUR_RED, magic, speed, speed_color,
         player->grid.x - map->offset_x, player->grid.y - map->offset_y,
         messages_num() ? message_str(0) : NULL, message_count(0),
         OPT(player, rogue_like_commands), commands);

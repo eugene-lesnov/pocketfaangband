@@ -7640,7 +7640,7 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..4b4c601 100644
+index 1182f0e..66f17c0 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,173 @@
@@ -7763,7 +7763,7 @@ index 1182f0e..4b4c601 100644
 +	const char *value, int cost, bool can_decrease, bool can_increase);
 +void web_set_character(const char *name, const char *race, const char *class_name, const char *title,
 +	int level, const char *history, int hp, int max_hp, int sp, int max_sp, bool magic);
-+void web_character_row(int section, const char *label, const char *value);
++void web_character_row(int section, const char *label, const char *value, int attr);
 +void web_character_stat_breakdown(const char *base, int race_bonus, int class_bonus,
 +	int equipment_bonus, const char *best, bool reduced);
 +void web_character_defense_source(const char *name, const char *value);
@@ -10420,7 +10420,7 @@ index 96e1551..4f6a158 100644
 +#endif
  }
 diff --git a/src/ui-player.c b/src/ui-player.c
-index 4612f74..55d9eaf 100644
+index 4612f74..a6b1dcf 100644
 --- a/src/ui-player.c
 +++ b/src/ui-player.c
 @@ -24,6 +24,7 @@
@@ -10440,7 +10440,7 @@ index 4612f74..55d9eaf 100644
  
  #define BOUND(x, min, max)		MIN(max, MAX(min, x))
  
-@@ -1035,6 +1036,200 @@ void display_player(int mode)
+@@ -1035,6 +1036,201 @@ void display_player(int mode)
  	}
  }
  
@@ -10603,7 +10603,8 @@ index 4612f74..55d9eaf 100644
 +		player->class->name, show_title(), player->lev, player->history,
 +		player->chp, player->mhp, player->csp, player->msp,
 +		player->class->magic.total_spells > 0);
-+	web_character_row(2, "Gold", format("%d", preview ? z_info->start_gold : player->au));
++	web_character_row(2, "Gold", format("%d", preview ? z_info->start_gold : player->au),
++		preview ? -1 : COLOUR_L_BLUE);
 +
 +	for (size_t i = 1; i < N_ELEMENTS(panels); ++i) {
 +		struct panel *panel = panels[i].panel();
@@ -10611,7 +10612,7 @@ index 4612f74..55d9eaf 100644
 +			struct panel_line *line = &panel->lines[j];
 +			if (!line->label || !*line->value) continue;
 +			if (!streq(line->label, "Overweight") || weight_remaining(player) < 0) {
-+				web_character_row(i, line->label, line->value);
++				web_character_row(i, line->label, line->value, preview ? -1 : line->attr);
 +			}
 +		}
 +		panel_free(panel);
@@ -10624,14 +10625,14 @@ index 4612f74..55d9eaf 100644
 +		cnv_stat(player->stat_max[stat], base, sizeof(base));
 +		strnfmt(label, sizeof(label), "%.3s%s", reduced ? stat_names_reduced[stat] : stat_names[stat],
 +			player->stat_max[stat] == 18 + 100 ? "!" : "");
-+		web_character_row(0, label, current);
++		web_character_row(0, label, current, -1);
 +		web_character_stat_breakdown(base, player->race->r_adj[stat],
 +			player->class->c_adj[stat], player->state.stat_add[stat], best, reduced);
 +	}
 +	if (!preview) {
 +		for (size_t i = 0; i < N_ELEMENTS(player->recall); i++) {
 +			if (player->recall[i])
-+				web_character_row(5, "Recall point", level_name(&world->levels[player->recall[i]]));
++				web_character_row(5, "Recall point", level_name(&world->levels[player->recall[i]]), -1);
 +		}
 +		web_character_properties();
 +	}
@@ -10641,7 +10642,7 @@ index 4612f74..55d9eaf 100644
  
  /**
   * Write a character dump
-@@ -1327,6 +1522,22 @@ bool dump_save(const char *path)
+@@ -1327,6 +1523,22 @@ bool dump_save(const char *path)
  
  
  
@@ -10664,7 +10665,7 @@ index 4612f74..55d9eaf 100644
  #define INFO_SCREENS 2 /* Number of screens in character info mode */
  
  
-@@ -1357,11 +1568,28 @@ void do_cmd_change_name(void)
+@@ -1357,11 +1569,28 @@ void do_cmd_change_name(void)
  		Term_putstr(2, prompt_line, -1, COLOUR_WHITE, p);
  
  		/* Query */
@@ -10693,7 +10694,7 @@ index 4612f74..55d9eaf 100644
  				case 'c': {
  					if(arg_force_name)
  						msg("You are not allowed to change your name!");
-@@ -1377,7 +1605,11 @@ void do_cmd_change_name(void)
+@@ -1377,7 +1606,11 @@ void do_cmd_change_name(void)
  					break;
  				}
  
@@ -10705,7 +10706,7 @@ index 4612f74..55d9eaf 100644
  					char buf[1024];
  					char fname[80];
  
-@@ -1391,6 +1623,7 @@ void do_cmd_change_name(void)
+@@ -1391,6 +1624,7 @@ void do_cmd_change_name(void)
  						else
  							msg("Character dump failed!");
  					}
