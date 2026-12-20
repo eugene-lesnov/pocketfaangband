@@ -335,7 +335,7 @@ index d09e0ed..6840abe 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..c015f7c 100644
+index 626df6b..fe2602d 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -734,7 +734,29 @@ index 626df6b..c015f7c 100644
  }
  
  
-@@ -1825,12 +1969,11 @@ void do_cmd_hold(struct command *cmd)
+@@ -1791,8 +1935,19 @@ void do_cmd_pathfind(struct command *cmd)
+ 		return;
+ 
+ 	assert(!player->upkeep->steps);
+-	player->upkeep->step_count =
+-		find_path(player, player->grid, grid, &player->upkeep->steps);
++	int walk_to;
++	if (cmd_get_arg_choice(cmd, "walk to", &walk_to) == CMD_OK && walk_to) {
++		struct pfdistances *distances = prepare_walk_distances(player);
++		player->upkeep->step_count = pfdistances_to_turncount(distances, grid) > 0 ?
++			pfdistances_to_path(distances, grid, &player->upkeep->steps) : 0;
++		release_pfdistances(distances);
++		player->upkeep->walking_to = player->upkeep->step_count > 0;
++		if (!player->upkeep->walking_to)
++			msg("No known path to that location.");
++	} else {
++		player->upkeep->step_count =
++			find_path(player, player->grid, grid, &player->upkeep->steps);
++	}
+ 	if (player->upkeep->step_count > 0) {
+ 		player->upkeep->path_dest = grid;
+ 		player->upkeep->running_firststep = true;
+@@ -1825,12 +1980,11 @@ void do_cmd_hold(struct command *cmd)
  			return;
  		}
  		disturb(player);
@@ -752,7 +774,7 @@ index 626df6b..c015f7c 100644
  
  		/* Turn will be taken exiting the shop */
  		player->upkeep->energy_use = 0;
-@@ -1868,8 +2011,6 @@ void do_cmd_rest(struct command *cmd)
+@@ -1868,8 +2022,6 @@ void do_cmd_rest(struct command *cmd)
  
  	/* Do some upkeep on the first turn of rest */
  	if (!player_is_resting(player)) {
@@ -761,7 +783,7 @@ index 626df6b..c015f7c 100644
  		/* If a number of turns was entered, remember it */
  		if (n > 1)
  			player_set_resting_repeat_count(player, n);
-@@ -1878,17 +2019,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1878,17 +2030,9 @@ void do_cmd_rest(struct command *cmd)
  			n = player_get_resting_repeat_count(player);
  	}
  
@@ -780,7 +802,7 @@ index 626df6b..c015f7c 100644
  	/* Prepare to continue, or cancel and clean up */
  	if (player_resting_count(player) > 0) {
  		cmdq_push(CMD_REST);
-@@ -1909,6 +2042,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1909,6 +2053,9 @@ void do_cmd_rest(struct command *cmd)
   */
  void do_cmd_sleep(struct command *cmd)
  {
@@ -790,7 +812,7 @@ index 626df6b..c015f7c 100644
  	/* Take a turn */
  	player->upkeep->energy_use = z_info->move_energy;
  }
-@@ -2033,6 +2169,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2033,6 +2180,7 @@ void do_cmd_mon_command(struct command *cmd)
  	struct monster_lore *lore = NULL;
  	char m_name[80];
  
@@ -798,7 +820,8 @@ index 626df6b..c015f7c 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2056,7 +2193,11 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2055,8 +2203,12 @@ void do_cmd_mon_command(struct command *cmd)
+ 			int spell_index;
  
  			/* Choose a target monster */
 +#ifdef __EMSCRIPTEN__
@@ -2695,10 +2718,18 @@ index a52260c..de6c801 100644
  				  bool update);
  void calc_digging_chances(struct player_state *state, int chances[DIGGING_MAX]);
 diff --git a/src/player-path.c b/src/player-path.c
-index c356caf..6f88d50 100644
+index c356caf..1530374 100644
 --- a/src/player-path.c
 +++ b/src/player-path.c
-@@ -74,6 +74,7 @@ struct pfdistances_patched {
+@@ -50,6 +50,7 @@ struct pfdistances {
+ 	int **rows;
+ 	/** This is the grid from which the distances are computed. */
+ 	struct loc start;
++	struct chunk *walk_map;
+ 	/**
+ 	 * These are the dimensions of the arrays, copied from the player's
+ 	 * view of the cave.
+@@ -74,6 +75,7 @@ struct pfdistances_patched {
   * fractional turns; must be positive
   */
  #define PF_SCL 16
@@ -2706,7 +2737,7 @@ index c356caf..6f88d50 100644
  
  /**
   * Determine whether a grid is OK for the pathfinder to check
-@@ -120,6 +121,88 @@ static bool is_valid_pf(struct player *p, struct loc grid, bool only_known,
+@@ -120,6 +122,88 @@ static bool is_valid_pf(struct player *p, struct loc grid, bool only_known,
  	return false;
  }
  
@@ -2795,7 +2826,7 @@ index c356caf..6f88d50 100644
  /**
   * Help compute_unlocked_penalty(), compute_locked_penalty(), and
   * compute_rubble_penalty():  convert a penalty in standard turns to one in
-@@ -320,33 +403,16 @@ static int compute_passable_rubble_penalty(struct player *p)
+@@ -320,33 +404,17 @@ static int compute_passable_rubble_penalty(struct player *p)
  	return convert_turn_penalty(PF_SCL, p);
  }
  
@@ -2821,7 +2852,8 @@ index c356caf..6f88d50 100644
 -struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
 -		bool only_known, bool forbid_traps)
 +static struct pfdistances *prepare_distances(struct player *p, struct loc start,
-+		bool only_known, bool forbid_traps, struct loc *explore_dest, bool seek_pickups)
++		bool only_known, bool forbid_traps, struct loc *explore_dest, bool seek_pickups,
++		bool walking)
  {
  	struct pfdistances *result;
  	struct loc grid;
@@ -2833,22 +2865,41 @@ index c356caf..6f88d50 100644
  
  	if (!p->cave || !square_in_bounds_fully(p->cave, start)) {
  		return NULL;
-@@ -378,8 +444,9 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -357,6 +425,7 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+ 		* sizeof(*result->buffer));
+ 	result->rows = mem_alloc(p->cave->height * sizeof(*result->rows));
+ 	result->start = start;
++	result->walk_map = walking ? p->cave : NULL;
+ 	result->height = p->cave->height;
+ 	result->width = p->cave->width;
+ 
+@@ -378,8 +447,18 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  	for (grid.y = 1; grid.y < result->height - 1; ++grid.y) {
  		result->rows[grid.y][0] = -1;
  		for (grid.x = 1; grid.x < result->width - 1; ++grid.x) {
 -			result->rows[grid.y][grid.x] = (is_valid_pf(p, grid,
 -				only_known, forbid_traps)) ?  INT_MAX : -1;
++			if (walking) {
++				struct monster *mon = square_monster(cave, grid);
++				if (!square_isknownpassable(p->cave, grid) ||
++						square_isvisibletrap(p->cave, grid) ||
++						(mon && monster_is_obvious(mon))) {
++					result->rows[grid.y][grid.x] = -1;
++					continue;
++				}
++			}
 +			result->rows[grid.y][grid.x] = (explore_dest ||
 +					is_valid_pf(p, grid, only_known, forbid_traps)) ?
 +				INT_MAX : -1;
  		}
  		result->rows[grid.y][result->width - 1] = -1;
  	}
-@@ -417,6 +484,20 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -417,6 +496,22 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  
  		i_to_grid(q_pop_int(pending), result->width, &grid);
  		cur_distance = result->rows[grid.y][grid.x];
++		if (walking && cur_distance && square_isshop(p->cave, grid))
++			continue;
 +		if (explore_dest) {
 +			if (seek_pickups && cur_distance > 0 && cur_distance <= best_score &&
 +					explore_pickup_at(p, grid)) {
@@ -2866,7 +2917,7 @@ index c356caf..6f88d50 100644
  		/*
  		 * Move one grid, i.e. PF_SCL, to get to the next grid.  If
  		 * that exceeds the maximum distance possible, have no
-@@ -439,6 +520,11 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -439,6 +534,11 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  			if (result->rows[next.y][next.x] <= cur_distance) {
  				continue;
  			}
@@ -2878,7 +2929,7 @@ index c356caf..6f88d50 100644
  			/*
  			 * Add next as a feasible point; penalize some terrain
  			 * if it is known and hard to traverse.
-@@ -512,6 +598,31 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+@@ -512,6 +612,40 @@ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
  	return result;
  }
  
@@ -2904,13 +2955,31 @@ index c356caf..6f88d50 100644
 +struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
 +		bool only_known, bool forbid_traps)
 +{
-+	return prepare_distances(p, start, only_known, forbid_traps, NULL, false);
++	return prepare_distances(p, start, only_known, forbid_traps, NULL, false, false);
++}
++
++struct pfdistances *prepare_walk_distances(struct player *p)
++{
++	if (p->timed[TMD_CONFUSED] || p->timed[TMD_IMAGE] || p->timed[TMD_COMMAND] ||
++			square_iswebbed(p->cave, p->grid) ||
++			(p->depth && player_has_monster_in_view(p)))
++		return NULL;
++	return prepare_distances(p, p->grid, true, true, NULL, false, true);
 +}
 +
  /**
   * Return the expected number of movement turns to reach the given grid.
   *
-@@ -1088,6 +1199,166 @@ int path_nearest_unknown(struct player *p, struct loc start,
+@@ -587,6 +721,8 @@ int pfdistances_to_path(const struct pfdistances *a, struct loc grid,
+ 			assert(next.y >= 0 && next.y < a->height
+ 				&& next.x >= 0 && next.x < a->width);
+ 			try_distance = a->rows[next.y][next.x];
++			if (a->walk_map && try_distance > 0 && square_isshop(a->walk_map, next))
++				continue;
+ 			if (try_distance >= 0 && best_distance > try_distance) {
+ 				best_distance = try_distance;
+ 				best_k = k;
+@@ -1088,6 +1224,166 @@ int path_nearest_unknown(struct player *p, struct loc start,
  	}
  }
  
@@ -3044,12 +3113,12 @@ index c356caf..6f88d50 100644
 +
 +	upkeep->path_dest = loc(-1, -1);
 +	distances = prepare_distances(p, p->grid, true, true, &upkeep->path_dest,
-+			nearest_pickup != INT_MAX);
++			nearest_pickup != INT_MAX, false);
 +	if (distances && upkeep->path_dest.x < 0) {
 +		/* Find a route up to the trap that blocks further exploration. */
 +		release_pfdistances(distances);
 +		distances = prepare_distances(p, p->grid, true, false, &upkeep->path_dest,
-+				nearest_pickup != INT_MAX);
++				nearest_pickup != INT_MAX, false);
 +	}
 +	upkeep->step_count = pfdistances_to_path(distances, upkeep->path_dest,
 +			&upkeep->steps);
@@ -3077,11 +3146,64 @@ index c356caf..6f88d50 100644
  /**
   * Compute the path from one location to another using the given player's
   * knowledge of the cave.
+@@ -2054,6 +2350,16 @@ void run_step(int dir)
+ 
+ 			assert(player->upkeep->steps);
+ 			grid = loc_sum(player->grid, ddgrid[next_step_dir]);
++			if (player->upkeep->walking_to &&
++					(!square_isknownpassable(player->cave, grid) ||
++					 square_isvisibletrap(player->cave, grid) ||
++					 square_isdamaging(player->cave, grid) ||
++					 square_isfall(player->cave, grid) ||
++					 square_monster(cave, grid) ||
++					 (player->depth && player_has_monster_in_view(player)))) {
++				disturb(player);
++				return;
++			}
+ 
+ 			/*
+ 			 * Automatically deal with some impassable
+@@ -2121,7 +2427,8 @@ void run_step(int dir)
+ 			}
+ 
+ 			/* Visible objects abort running */
+-			for (obj = square_object(player->cave, grid); obj;
++			for (obj = square_object(player->cave, grid); obj &&
++					!(player->upkeep->walking_to && next_step_ind == 0);
+ 					obj = obj->next) {
+ 				/* Visible object */
+ 				if (obj->known && !ignore_item_ok(player,
+@@ -2141,7 +2448,7 @@ void run_step(int dir)
+ 			 * which is the last direction moved and don't
+ 			 * initialise the run properly.
+ 			 */
+-			if (next_step_ind > 0) {
++			if (!player->upkeep->walking_to && next_step_ind > 0) {
+ 				/* Get step after */
+ 				grid = loc_sum(grid, ddgrid[
+ 					player->upkeep->steps[
+@@ -2203,6 +2510,7 @@ void run_step(int dir)
+ 		}
+ 		cmd_set_arg_direction(cmdq_peek(), "direction", 0);
+ 	} else if (player->upkeep->steps) {
++		player->upkeep->walking_to = false;
+ 		mem_free(player->upkeep->steps);
+ 		player->upkeep->steps = NULL;
+ 	}
 diff --git a/src/player-path.h b/src/player-path.h
-index 7679b38..3bd5024 100644
+index 7679b38..ae0f200 100644
 --- a/src/player-path.h
 +++ b/src/player-path.h
-@@ -38,6 +38,9 @@ int path_nearest_unknown(struct player *p, struct loc start,
+@@ -24,6 +24,8 @@
+ 
+ struct pfdistances;
+ 
++struct pfdistances *prepare_walk_distances(struct player *p);
++
+ struct pfdistances *prepare_pfdistances(struct player *p, struct loc start,
+ 		bool only_known, bool forbid_traps);
+ int pfdistances_to_turncount(const struct pfdistances *a, struct loc grid);
+@@ -38,6 +40,9 @@ int path_nearest_unknown(struct player *p, struct loc start,
  int find_path(struct player *p, struct loc start, struct loc dest,
  		int16_t **step_dirs);
  int pathfind_direction_to(struct loc from, struct loc to);
@@ -3200,7 +3322,7 @@ index 8798c05..89ed1b4 100644
  	/*
  	 * Dispatch effects for transitions.  Use source_player() as the
 diff --git a/src/player-util.c b/src/player-util.c
-index d64a083..f4135e1 100644
+index d64a083..2f49911 100644
 --- a/src/player-util.c
 +++ b/src/player-util.c
 @@ -23,6 +23,7 @@
@@ -3515,12 +3637,13 @@ index d64a083..f4135e1 100644
  /*
   * Something has happened to disturb the player.
   *
-@@ -1914,17 +2059,24 @@ void player_handle_post_move(struct player *p, bool eval_trap,
+@@ -1914,17 +2059,25 @@ void player_handle_post_move(struct player *p, bool eval_trap,
   */
  void disturb(struct player *p)
  {
 +	bool was_exploring = p->upkeep->exploring;
 +#ifdef __EMSCRIPTEN__
++	p->upkeep->walking_to = false;
 +	if (was_exploring && !p->upkeep->explore_discovery)
 +		web_explore_stopped();
 +#endif
@@ -3542,7 +3665,7 @@ index d64a083..f4135e1 100644
  		p->upkeep->running = 0;
  		mem_free(p->upkeep->steps);
  		p->upkeep->steps = NULL;
-@@ -1944,6 +2096,25 @@ void disturb(struct player *p)
+@@ -1944,6 +2097,25 @@ void disturb(struct player *p)
  	event_signal(EVENT_INPUT_FLUSH);
  }
  
@@ -3568,7 +3691,7 @@ index d64a083..f4135e1 100644
  /**
   * Search for traps or secret doors
   */
-@@ -1963,9 +2134,11 @@ void search(struct player *p)
+@@ -1963,9 +2135,11 @@ void search(struct player *p)
  
  			/* Secret doors */
  			if (square_issecretdoor(cave, grid)) {
@@ -3582,7 +3705,7 @@ index d64a083..f4135e1 100644
  			}
  
  			/* Traps on chests */
-@@ -1978,7 +2151,8 @@ void search(struct player *p)
+@@ -1978,7 +2152,8 @@ void search(struct player *p)
  				if (obj->known->pval != obj->pval) {
  					msg("You have discovered a trap on the chest!");
  					obj->known->pval = obj->pval;
@@ -3639,13 +3762,14 @@ index 6989619..1afc8bc 100644
  		p->upkeep = NULL;
  	}
 diff --git a/src/player.h b/src/player.h
-index f83c47f..3a7c6fb 100644
+index f83c47f..4b3da7d 100644
 --- a/src/player.h
 +++ b/src/player.h
-@@ -533,6 +533,16 @@ struct player_upkeep {
+@@ -533,6 +533,17 @@ struct player_upkeep {
  
  	int running;			/* Running counter */
  	bool running_firststep;		/* Is this our first step running or following a precomputed path? */
++	bool walking_to;
 +	bool exploring;
 +	bool explore_short_delay;
 +	bool explore_discovery;
@@ -7522,7 +7646,7 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..65cebcb 100644
+index 1182f0e..fd17cbb 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,171 @@
@@ -7591,7 +7715,7 @@ index 1182f0e..65cebcb 100644
 +	bool can_inspect, bool attack, bool looking, int x, int y);
 +void web_show_monster_details(const struct monster *mon, const struct monster_lore *lore);
 +enum { WEB_MAP_TERM = 6 };
-+enum web_map_gesture { WEB_MAP_HOLD = 1, WEB_MAP_INSPECT = 3,
++enum web_map_gesture { WEB_MAP_HOLD = 1, WEB_MAP_WALK_TO, WEB_MAP_TAP,
 +	WEB_MAP_MOUSE_TAP, WEB_MAP_MOUSE_REPEAT };
 +bool web_map_cell(int x, int y, int gesture);
 +void web_report_blocked_exit(bool up);
@@ -7602,7 +7726,7 @@ index 1182f0e..65cebcb 100644
 +bool web_can_equip_light(const struct object *obj);
 +bool web_get_map_aim_dir(int *dir, struct loc grid);
 +void web_set_monster_sort(bool by_exp);
-+void web_set_list_block(const void *block);
++void web_set_list_block(const void *block, bool items);
 +bool web_is_list_block(const void *block);
 +void web_add_list_row(const char *text, const char *location, int attr);
 +void web_set_list_entry(wchar_t symbol, int symbol_attr, int race, int object);
@@ -8885,7 +9009,7 @@ index bed6dd3..5799cf5 100644
  
  
 diff --git a/src/ui-mon-list.c b/src/ui-mon-list.c
-index 4264683..84a337f 100644
+index 4264683..8babe13 100644
 --- a/src/ui-mon-list.c
 +++ b/src/ui-mon-list.c
 @@ -22,6 +22,7 @@
@@ -8949,12 +9073,12 @@ index 4264683..84a337f 100644
  		 * that the location string is aligned to the right edge of the list.
  		 */
 +#ifdef __EMSCRIPTEN__
-+		web_set_list_block(tb);
++		web_set_list_block(tb, false);
 +#endif
  		monster_list_format_textblock(list, tb, (int) max_height, safe_width, NULL,
  									  NULL);
 +#ifdef __EMSCRIPTEN__
-+		web_set_list_block(NULL);
++		web_set_list_block(NULL, false);
 +#endif
  		region_erase_bordered(&r);
  
@@ -8994,7 +9118,7 @@ index ac00406..295a70f 100644
  	tb = textblock_new();
  	lore_description(tb, race, lore, false);
 diff --git a/src/ui-obj-list.c b/src/ui-obj-list.c
-index 1dbecbb..c0fa656 100644
+index 1dbecbb..a678299 100644
 --- a/src/ui-obj-list.c
 +++ b/src/ui-obj-list.c
 @@ -18,6 +18,9 @@
@@ -9051,12 +9175,12 @@ index 1dbecbb..c0fa656 100644
  	 * that the location string is aligned to the right edge of the list.
  	 */
 +#ifdef __EMSCRIPTEN__
-+	web_set_list_block(tb);
++	web_set_list_block(tb, true);
 +#endif
  	object_list_format_textblock(list, tb, (int)max_height, safe_width, NULL,
  								 NULL);
 +#ifdef __EMSCRIPTEN__
-+	web_set_list_block(NULL);
++	web_set_list_block(NULL, false);
 +#endif
  	region_erase_bordered(&r);
 +#ifdef __EMSCRIPTEN__

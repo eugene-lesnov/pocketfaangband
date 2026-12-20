@@ -546,6 +546,7 @@ EM_JS(void, web_set_monster_sort, (bool by_exp), {
 });
 
 static const void *list_block;
+static struct pfdistances *list_distances;
 
 static void web_text_color(char *buffer, size_t size, int attr)
 {
@@ -558,9 +559,11 @@ EM_JS(void, start_list, (int graphics_mode, const uint8_t *colors, int count), {
         palette: HEAPU8.slice(colors, colors + 4 * count) };
 });
 
-void web_set_list_block(const void *block)
+void web_set_list_block(const void *block, bool items)
 {
     list_block = block;
+    release_pfdistances(list_distances);
+    list_distances = block && items ? prepare_walk_distances(player) : NULL;
     if (block) start_list(use_graphics, &angband_color_table[0][0], MAX_COLORS);
 }
 
@@ -590,8 +593,8 @@ EM_JS(void, web_set_list_entry, (wchar_t symbol, int symbol_attr, int race, int 
     row.object = object;
 });
 
-EM_JS(void, set_list_row_cell, (int x, int y), {
-    Module['inputContext'].list.at(-1).cell = { x, y };
+EM_JS(void, set_list_row_cell, (int x, int y, bool walk_to), {
+    Module['inputContext'].list.at(-1).cell = { x, y, walkTo: !!walk_to };
 });
 
 static struct loc overhead_cell(struct loc grid)
@@ -602,8 +605,9 @@ static struct loc overhead_cell(struct loc grid)
 
 void web_set_list_row_cell(int dx, int dy)
 {
-    struct loc cell = overhead_cell(loc_offset(player->grid, dx, dy));
-    set_list_row_cell(cell.x, cell.y);
+    struct loc grid = loc_offset(player->grid, dx, dy);
+    struct loc cell = overhead_cell(grid);
+    set_list_row_cell(cell.x, cell.y, pfdistances_to_turncount(list_distances, grid) > 0);
 }
 
 EM_JS(void, set_detail_text, (const wchar_t *text, const uint8_t *attrs, size_t length,
@@ -2314,6 +2318,10 @@ void web_report_blocked_exit(bool up)
     else msg("Cannot walk to an exit while a monster is in view.");
 }
 
+EM_JS(void, enable_walk_to, (void), {
+    Module['inputContext'].mapCell.walkTo = true;
+});
+
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
         const char *key_sequence, const char *detail, bool combat), {
     const actions = Module['inputContext'].mapCell.actions;
@@ -2434,10 +2442,18 @@ static bool map_walk_terrain(struct chunk *known, struct loc grid)
         !square_isdamaging(known, grid) && !square_isfall(known, grid);
 }
 
+static bool queue_walk_to(struct loc grid)
+{
+    if (!square_in_bounds_fully(cave, grid) || !queue_map_command(CMD_PATHFIND, grid)) return false;
+    cmd_set_arg_choice(cmdq_peek(), "walk to", 1);
+    return true;
+}
+
 bool web_map_cell(int x, int y, int gesture)
 {
     struct loc grid = web_map_grid(x, y);
     if (!square_in_bounds(cave, grid)) return false;
+    if (gesture == WEB_MAP_WALK_TO) return queue_walk_to(grid);
     bool here = loc_eq(grid, player->grid);
     bool mouse = gesture == WEB_MAP_MOUSE_TAP || gesture == WEB_MAP_MOUSE_REPEAT;
     bool direct_move = mouse && OPT(player, mouse_movement);
@@ -2446,10 +2462,6 @@ bool web_map_cell(int x, int y, int gesture)
     struct object *objects[z_info->floor_size];
     int count = scan_distant_floor(objects, N_ELEMENTS(objects), player, grid);
     struct chunk *known = player->cave;
-    if (gesture == WEB_MAP_INSPECT) {
-        describe_map_cell(x, y, grid, false, 0, mon, objects, count, NULL);
-        return false;
-    }
     if (player->timed[TMD_COMMAND]) {
         struct monster *controlled = get_commanded_monster();
         if (direct_move && !player->timed[TMD_IMAGE] && controlled && monster_is_obvious(controlled) &&
@@ -2465,12 +2477,19 @@ bool web_map_cell(int x, int y, int gesture)
         return queue_map_command(CMD_WALK, grid);
     }
     struct map_action_cell nearby[DIR_NE + 1] = { 0 };
-    unsigned actions = map_actions(grid, mon, objects, count, gesture != WEB_MAP_HOLD, nearby);
-    bool menu = gesture == WEB_MAP_HOLD || here || (actions && (adjacent || mon));
+    unsigned actions = map_actions(grid, mon, objects, count, mouse, nearby);
+    bool walk_to = false;
+    if (!mouse && !here && !adjacent && !mon && square_isknownpassable(known, grid)) {
+        struct pfdistances *distances = prepare_walk_distances(player);
+        walk_to = pfdistances_to_turncount(distances, grid) > 0;
+        release_pfdistances(distances);
+    }
+    bool menu = gesture == WEB_MAP_HOLD || here || walk_to || (actions && (!mouse || adjacent || mon));
     bool can_move = direct_move && !menu && square_in_bounds_fully(cave, grid);
     if (can_move && gesture == WEB_MAP_MOUSE_REPEAT)
         return queue_map_command(adjacent ? CMD_WALK : CMD_PATHFIND, grid);
     describe_map_cell(x, y, grid, menu, actions, mon, objects, count, nearby);
+    if (walk_to) enable_walk_to();
     if (can_move) {
         bool reachable = adjacent ?
             !square_isknown(known, grid) || square_ispassable(known, grid) || square_iscloseddoor(known, grid) :
@@ -2692,6 +2711,7 @@ EM_JS(int, take_input, (int *code, int *x, int *y, int row, int preview, int sec
         case "aim-cell": return aim_cell;
         case "target-cell": return target_cell;
         case "map-cell": return map_cell;
+        case "walk-to": return map_cell;
         case "map-action": return map_action;
         case "buy-stat": return buy_stat;
         case "sell-stat": return sell_stat;
@@ -2927,6 +2947,10 @@ static errr queue_input(void)
         case EVT_WEB_MAP_CELL:
         case EVT_WEB_MAP_ACTION:
         case EVT_WEB_TARGET_CELL: {
+            if (type == EVT_WEB_MAP_CELL && input_mode == WEB_INPUT_DETAILS && code == WEB_MAP_WALK_TO) {
+                queue_walk_to(web_map_grid(x, y));
+                return Term_keypress(ESCAPE, 0);
+            }
             const ui_event action = { .mouse = { .type = type, .x = x, .y = y,
                 .button = type == EVT_WEB_MAP_CELL || type == EVT_WEB_MAP_ACTION ? code : 1 } };
             return Term_event_push(&action);

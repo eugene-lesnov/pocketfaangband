@@ -473,7 +473,7 @@ let mapSwipe;
 const mapSwipeDistance = 24;
 const mapSwipeCancelDistance = 16;
 let exploring = false;
-let walkingToExit = false;
+let walkingRoute = false;
 let routeMenuTrigger;
 let playerActionsTrigger;
 let commandState = "";
@@ -1434,7 +1434,7 @@ function updateControls() {
     updateKeyboardControls(disabled, canOpenKeyboard, showKeyboard, stopVisible);
     const compact = !usesDpad() && !showPad && !showKeyboard && !choosing && !openPanel &&
         main.classList.contains("in-world") && (mode === "command" || stopVisible);
-    const travelling = exploring || walkingToExit;
+    const travelling = exploring || walkingRoute;
     main.classList.toggle("compact-controls", compact);
     main.classList.toggle("travelling-controls", travelling);
     if (compact && stopVisible && !travelling) {
@@ -1520,7 +1520,7 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     const mapCommandsAvailable = command && !openPanel && !stopVisible;
     const showPlayActions = mapCommandsAvailable && !showKeyboard && (usesDpad() || !mapDirectionAction);
     const inspectingCell = showPlayActions && !!context.mapCell?.actions;
-    const travelling = exploring || walkingToExit;
+    const travelling = exploring || walkingRoute;
     const focusStop = travelling && (exploreControls.contains(document.activeElement) ||
         mapCellActions.contains(document.activeElement));
     vitals.disabled = disabled || !(command || context.character);
@@ -2537,7 +2537,7 @@ function renderVisibleList(list) {
     renderedList = list;
     const tiles = graphicsModes.get(context.graphicsMode);
     const colors = textColors(context.palette);
-    visibleListScreen.replaceChildren(...list.map(({ text, location, symbol, symbolAttr, color, cell }, index) => {
+    visibleListScreen.replaceChildren(...list.map(({ text, location, symbol, symbolAttr, color, cell, object }, index) => {
         if (location === undefined) {
             const heading = document.createElement("p");
             heading.className = "visible-list-heading";
@@ -2591,7 +2591,18 @@ function renderVisibleList(list) {
         distance.className = "visible-list-location";
         distance.textContent = location;
         entry.append(glyph, name, distance);
-        row.append(entry, detailsButton);
+        row.append(entry);
+        if (object && cell) {
+            const actions = document.createElement("div");
+            actions.className = "visible-item-actions";
+            if (cell.walkTo) {
+                const walk = makeInput("walk-to", index, "Walk to");
+                walk.setAttribute("aria-label", `Walk to ${title}`);
+                actions.append(walk);
+            }
+            actions.append(detailsButton);
+            row.append(actions);
+        } else row.append(detailsButton);
         return row;
     }));
     visibleListScreen.scrollTop = 0;
@@ -3175,7 +3186,7 @@ function pendingPlayFocus() {
     if (runningFromPad && (active === walkMode || active === runModeButton)) return active;
     if (active === document.body && checkpointFocus) return checkpointFocus;
     if (active !== stopAction && !(active === document.body && (running || mode === "run-direction"))) return;
-    if (exploring || walkingToExit) return exploreAction;
+    if (exploring || walkingRoute) return exploreAction;
     if (runningFromPad) return runMode ? runModeButton : walkMode;
     return heroActions;
 }
@@ -3189,7 +3200,7 @@ function clearPendingInput() {
     running = false;
     runningFromPad = false;
     exploring = false;
-    walkingToExit = false;
+    walkingRoute = false;
     commandState = "";
     stopAction.hidden = true;
     stopAction.disabled = false;
@@ -3218,12 +3229,18 @@ function sendInput(input) {
         input.x === context.mapCell?.x && input.y === context.mapCell?.y;
     runningFromPad = input.type === "run-direction";
     exploring = mode === "command" && input.type === "key" && input.code === keyCode("p");
-    walkingToExit = input.type === "map-action" &&
-        !!context.mapCell?.actions?.some(action => action.code === input.code && action.exitRoute);
+    walkingRoute = input.type === "walk-to" || (input.type === "map-action" &&
+        !!context.mapCell?.actions?.some(action => action.code === input.code && action.exitRoute));
     routeMenuTrigger = playerActionsTrigger = undefined;
     discoveryArrow.hidden = true;
     if (exploring) exploreCamera.reset();
-    running = runningFromPad || exploring || walkingToExit ||
+    if (input.type === "walk-to" && context.list) {
+        mode = "command";
+        context = { worldView: true };
+        centerPending = true;
+        updateView();
+    }
+    running = runningFromPad || exploring || walkingRoute ||
         (movingToCell && world && Math.max(Math.abs(input.x - world.x), Math.abs(input.y - world.y)) > 1) ||
         (mode === "run-direction" && (input.type === "aim-cell" ||
             (input.type === "key" && input.code !== keyCode("Escape"))));
@@ -3242,7 +3259,7 @@ function sendInput(input) {
     }
     if ((running || mode === "command" || mode === "rest" ||
         (mode === "menu" && !menu?.store && !menu?.birth && !context.outcome && !menu?.title)) &&
-        ["key", "quick-action", "menu-row", "aim-cell", "target-cell", "map-cell", "map-action", "run-direction",
+        ["key", "quick-action", "menu-row", "aim-cell", "target-cell", "map-cell", "map-action", "walk-to", "run-direction",
             "open-character"].includes(input.type)) {
         pendingInput = request;
     }
@@ -3688,8 +3705,9 @@ function makeExitRouteButton(symbol) {
 }
 
 function renderMapActions(state) {
-    const { actions, here } = context.mapCell;
+    const { actions, here, walkTo } = context.mapCell;
     const buttons = [];
+    if (walkTo) buttons.push(makeInput("walk-to", 0, "Walk to"));
     const mapAttacks = [];
     const footer = [];
     const menuActions = routeMenuTrigger ? [] : actions.filter(inMapActionMenu).sort((a, b) => a.code - b.code);
