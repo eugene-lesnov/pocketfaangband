@@ -591,6 +591,7 @@ function draw() {
         let region = view === views.target ? view.crop : view === views.terminal ? context.overview : undefined;
         const source = map ? view.frame : view === views.terminal ? context.overviewFrame : views.terminal.frame;
         if (!source) return;
+        if (map && world) renderPlace(world);
         const aiming = mode === "aim" && request !== undefined;
         const swipeAiming = mapSwipe?.aim && mapSwipe.activated;
         const target = aiming && !choosingDirection && !swipeAiming && context.target &&
@@ -1017,8 +1018,14 @@ function renderHudEffects(conditions) {
     if (effectsDialog.open) renderEffectLists();
 }
 
+function renderPlace(state) {
+    const mapPlace = activeView === views.map ? views.map.frame?.player?.placeId : undefined;
+    if (mapPlace !== undefined && mapPlace !== state.placeId) return;
+    if (currentPlace.textContent !== state.place) currentPlace.textContent = currentPlace.title = state.place;
+}
+
 function renderHudSummary(state, previousSpeed) {
-    currentPlace.textContent = state.place;
+    renderPlace(state);
     const { feeling, light, terrain, terrainColor, clock, daytime } = state.mapStatus;
     hudCell.textContent = hudCell.title = terrain;
     hudCell.style.color = gameTextColor(terrainColor);

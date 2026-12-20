@@ -5510,7 +5510,7 @@ index e8fdf53..3fac627 100644
  		else if (e.type == EVT_ESCAPE)
  		{
 diff --git a/src/ui-display.c b/src/ui-display.c
-index 8686532..19b3be8 100644
+index 8686532..2a33cbf 100644
 --- a/src/ui-display.c
 +++ b/src/ui-display.c
 @@ -46,6 +46,7 @@
@@ -5596,7 +5596,7 @@ index 8686532..19b3be8 100644
  
  	/* No useful feeling in town */
 -	if (!player->depth) return 0;
-+	if (!player->depth) return false;
++	if (!cave || !cave->depth) return false;
  
  	/* No numerical feelings on themed levels */
  	if (player->themed_level) return 0;
