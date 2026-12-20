@@ -734,16 +734,16 @@ bool web_start_overview(void)
     return has_regional_map();
 }
 
-EM_JS(void, web_set_region, (int size, const char *place, int exits), {
+EM_JS(void, web_set_region, (int size, const char *place, int player_place, int exits), {
     const directions = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"];
     Module['inputContext'] ||= {};
-    Module['inputContext'].region = { size, place: UTF8ToString(place), places: [],
+    Module['inputContext'].region = { size, place: UTF8ToString(place), playerPlace: player_place, places: [],
         exits: directions.filter((_, i) => exits & (1 << i)) };
 });
 
-EM_JS(void, add_region_place, (int index, const char *name, int level, const char *topography,
+EM_JS(void, add_region_place, (int index, int place_id, const char *name, int level, const char *topography,
         const char *color, const char *down, const char *down_color, bool player_here, bool east, bool south), {
-    Module['inputContext'].region.places.push({ index, name: UTF8ToString(name), level,
+    Module['inputContext'].region.places.push({ index, placeId: place_id, name: UTF8ToString(name), level,
         topography: UTF8ToString(topography), color: UTF8ToString(color),
         down: down ? UTF8ToString(down) : "", downColor: down ? UTF8ToString(down_color) : "",
         playerHere: !!player_here, east: !!east, south: !!south });
@@ -764,7 +764,7 @@ void web_region_place(int index, const struct level *lev, int attr, struct level
         strnfmt(destination, sizeof(destination), "%s (%s)", name, topography_names[down->topography]);
         web_text_color(down_color, sizeof(down_color), down_attr);
     }
-    add_region_place(index, locality_name(lev->locality), lev->depth, topography_names[lev->topography],
+    add_region_place(index, lev->index, locality_name(lev->locality), lev->depth, topography_names[lev->topography],
         color, down ? destination : NULL, down_color, player_here, east, south);
 }
 
@@ -2773,7 +2773,7 @@ EM_JS(int, take_input, (int *code, int *x, int *y, int row, int preview, int sec
         int store_action, int aim_cell, int target_cell, int map_cell, int map_action,
         int buy_stat, int sell_stat, int tiles_event, int name_event,
         int text_event, int delete_event, int run_direction, int character_event, int new_game, int quick_action, int button,
-        int aim_direction, int transfer_event), {
+        int aim_direction, int transfer_event, int region_place), {
     const event = Module['takeInput']();
     if (!event) return 0;
     if (event.mouseAvailable !== undefined) Module['mouseAvailable'] = event.mouseAvailable;
@@ -2804,6 +2804,7 @@ EM_JS(int, take_input, (int *code, int *x, int *y, int row, int preview, int sec
             return name_event;
         case "menu-row": return row;
         case "menu-preview": return preview;
+        case "region-place": return region_place;
         case "delete-save": return delete_event;
         case "import-save":
         case "export-save":
@@ -3030,7 +3031,7 @@ static errr queue_input(void)
         EVT_WEB_MAP_CELL, EVT_WEB_MAP_ACTION, EVT_WEB_BUY_STAT, EVT_WEB_SELL_STAT, EVT_WEB_TILES,
         EVT_WEB_NAME, EVT_WEB_TEXT, EVT_WEB_DELETE, EVT_WEB_RUN_DIRECTION,
         EVT_WEB_CHARACTER, EVT_WEB_NEW_GAME, EVT_WEB_QUICK_ACTION, EVT_BUTTON, EVT_WEB_AIM_DIRECTION,
-        EVT_WEB_TRANSFER);
+        EVT_WEB_TRANSFER, EVT_WEB_REGION);
 
     if (type == EVT_NONE) return 1;
     bool opening_player_actions = type == EVT_WEB_MAP_CELL && player &&

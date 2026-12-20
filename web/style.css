@@ -1775,6 +1775,17 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 .menu-screen { overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
 #regional-map { padding: clamp(0.375rem, 1.5vw, 0.75rem); }
 #region-player { margin: 0 0 0.75rem; }
+#region-controls { flex: none; }
+#center-region {
+    display: grid;
+    place-items: center;
+    width: var(--map-button-size);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+}
+#center-region:active { background: var(--pressed); }
 #region-places {
     --region-gap: clamp(0.25rem, 1.3vw, 0.75rem);
     display: grid;

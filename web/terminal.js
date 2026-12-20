@@ -43,6 +43,8 @@ const fitMap = document.querySelector("#fit-map");
 const regionalMap = document.querySelector("#regional-map");
 const regionPlaces = document.querySelector("#region-places");
 const regionPlayer = document.querySelector("#region-player");
+const regionControls = document.querySelector("#region-controls");
+const centerRegion = document.querySelector("#center-region");
 const monsterSort = document.querySelector("#monster-sort");
 const zoom = document.querySelector("#zoom");
 const zoomOut = document.querySelector("#zoom-out");
@@ -2515,6 +2517,7 @@ function updateScreenContents() {
     }
     views.terminal.viewport.setAttribute("role", mapTabs.hidden ? "region" : "tabpanel");
     regionalMap.hidden = mapTabs.hidden || !regionSelected;
+    regionControls.hidden = regionalMap.hidden;
     if (!regionalMap.hidden && regionPlaces.rendered !== context.region) {
         renderRegionalMap(context.region);
         regionPlaces.rendered = context.region;
@@ -2566,20 +2569,45 @@ mapTabs.addEventListener("keydown", event => {
     selectMapTab(first ? levelTab : regionTab);
 });
 
-function renderRegionalMap({ size, places, exits }) {
+let regionSwipe;
+regionalMap.addEventListener("touchstart", event => {
+    const touch = event.touches[0];
+    regionSwipe = event.touches.length === 1 ? {
+        x: touch.clientX, y: touch.clientY, left: regionalMap.scrollLeft, top: regionalMap.scrollTop, request
+    } : undefined;
+}, { passive: true });
+regionalMap.addEventListener("touchcancel", () => { regionSwipe = undefined; });
+regionalMap.addEventListener("touchend", event => {
+    const start = regionSwipe;
+    regionSwipe = undefined;
+    if (!start || regionalMap.hidden || start.request !== request || event.touches.length) return;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 32) return;
+    buttonPress = undefined;
+    if (start.left !== regionalMap.scrollLeft || start.top !== regionalMap.scrollTop) return;
+    const key = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "ArrowRight" : "ArrowLeft") :
+        (dy < 0 ? "ArrowDown" : "ArrowUp");
+    if (context.region.exits.includes(key)) sendInput({ type: "key", code: keyCode(key) });
+});
+
+function renderRegionalMap({ size, places, exits, playerPlace }) {
     const center = Math.floor(size * size / 2);
     const directions = { [center - size]: ["ArrowUp", "North"], [center - 1]: ["ArrowLeft", "West"],
         [center + 1]: ["ArrowRight", "East"], [center + size]: ["ArrowDown", "South"] };
+    centerRegion.dataset.value = playerPlace;
+    centerRegion.hidden = places.some(place => place.index === center && place.playerHere);
     regionPlayer.hidden = !world?.place || places.some((place) => place.playerHere);
     regionPlayer.textContent = regionPlayer.hidden ? "" : `Your location · ${world.place}`;
     regionPlaces.style.setProperty("--region-size", size);
     regionPlaces.replaceChildren(...places.map((place) => {
-        const { index, name, topography, color, level, down, downColor, playerHere, east, south } = place;
+        const { index, placeId, name, topography, color, level, down, downColor, playerHere, east, south } = place;
         const [key, direction] = directions[index] ?? [];
         const label = `Level ${level}`;
-        const announcement = [direction, name, topography, label, down && `Down to ${down}`, playerHere && "You are here"];
-        const node = exits.includes(key) ? makeKey(key, name, announcement.filter(Boolean).join(", ")) :
-            document.createElement("div");
+        const announcement = [exits.includes(key) && direction, name, topography, label, down && `Down to ${down}`,
+            playerHere && "You are here"];
+        const node = index === center ? document.createElement("div") :
+            makeInput("region-place", placeId, name, announcement.filter(Boolean).join(", "));
         node.textContent = name;
         node.style.color = gameTextColor(color);
         node.style.gridArea = `${1 + Math.floor(index / size)} / ${1 + index % size}`;
@@ -2604,6 +2632,7 @@ function renderRegionalMap({ size, places, exits }) {
         }
         return node;
     }));
+    regionPlaces.querySelector(".region-center")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function controlsHelp() {
@@ -3881,8 +3910,8 @@ function makeKey(key, label = key, announcement = label) {
     return button;
 }
 
-function makeInput(type, code, label) {
-    const button = makeButton(label);
+function makeInput(type, code, label, announcement) {
+    const button = makeButton(label, announcement);
     button.dataset.input = type;
     button.dataset.value = code;
     return button;

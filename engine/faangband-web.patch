@@ -6418,7 +6418,7 @@ diff --git a/src/ui-event.h b/src/ui-event.h
 index d805f11..5f0295d 100644
 --- a/src/ui-event.h
 +++ b/src/ui-event.h
-@@ -39,6 +39,29 @@ typedef enum
+@@ -39,6 +39,30 @@ typedef enum
  	EVT_SWITCH	= 0x0080,	/* Menu switch */
  
  	EVT_DISCONNECT	= 0x0100,	/* UI is disconnecting */
@@ -6439,6 +6439,7 @@ index d805f11..5f0295d 100644
 +	EVT_WEB_MAP_ACTION = 0x400000,
 +	EVT_WEB_NAME = 0x800000,
 +	EVT_WEB_RUN_DIRECTION = 0x1000000,
++	EVT_WEB_REGION = 0x2000000,
 +	EVT_WEB_TEXT = 0x4000000,
 +	EVT_WEB_CHARACTER = 0x8000000,
 +	EVT_WEB_MENU_PREVIEW = 0x10000000,
@@ -7040,6 +7041,11 @@ index 516b0d7..fab8605 100644
  #include "obj-gear.h"
  #include "obj-util.h"
  #include "player-calcs.h"
+@@ -260,3 +263,3 @@ ui_event inkey_ex(void)
+ 		/* Treat back-quote as escape */
+-		if (ke.key.code == '`')
++		if ((ke.type == EVT_KBRD || ke.type == EVT_BUTTON) && ke.key.code == '`')
+ 			ke.key.code = ESCAPE;
 @@ -302,6 +305,9 @@ struct keypress inkey(void)
  			&& ke.type != EVT_MOUSE && ke.type != EVT_BUTTON
  			&& ke.type != EVT_DISCONNECT) {
@@ -7757,7 +7763,7 @@ index 1182f0e..706a9fe 100644
 +struct textblock;
 +struct keypress web_show_details(struct textblock *tb, const char *header, int browse_key);
 +bool web_start_overview(void);
-+void web_set_region(int size, const char *place, int exits);
++void web_set_region(int size, const char *place, int player_place, int exits);
 +void web_region_place(int index, const struct level *lev, int attr, struct level *down, int down_attr,
 +		bool player_here, bool east, bool south);
 +void web_set_history(const char *text);
@@ -8837,12 +8843,12 @@ index 4df90a8..57ba6ae 100644
  		centre_place = player->place;
  		while (true) {
  			/* Get the adjacent levels */
-@@ -1094,19 +1121,26 @@ void do_cmd_view_map(void)
+@@ -1094,19 +1121,32 @@ void do_cmd_view_map(void)
  			if (lev->south) south = level_by_name(world, lev->south);
  			if (lev->west) west = level_by_name(world, lev->west);
  
 +#ifdef __EMSCRIPTEN__
-+			web_set_region(2 * num + 1, level_name(lev),
++			web_set_region(2 * num + 1, level_name(lev), player->place,
 +				(north ? 1 : 0) | (east ? 2 : 0) | (south ? 4 : 0) | (west ? 8 : 0));
 +#else
  			/* Flush */
@@ -8863,8 +8869,14 @@ index 4df90a8..57ba6ae 100644
 +#endif
  			/* Get any key */
  			ke = inkey_ex();
++#ifdef __EMSCRIPTEN__
++			if (ke.type == EVT_WEB_REGION) {
++				if (ke.key.code < world->num_levels) centre_place = ke.key.code;
++				continue;
++			}
++#endif
  			next_place = -1;
-@@ -1135,6 +1169,9 @@ void do_cmd_view_map(void)
+@@ -1135,6 +1175,9 @@ void do_cmd_view_map(void)
  		}
  	}
  

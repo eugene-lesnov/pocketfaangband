@@ -111,6 +111,10 @@ self.addEventListener("message", ({ data }) => {
         if (!["birth-stats", "birth-roll"].includes(waiting?.mode) || data.request !== waiting.request) return;
     } else if (data.type === "set-tiles") {
         if (waiting?.mode !== "command" || data.request !== waiting.request || !graphicsModes.has(data.code)) return;
+    } else if (data.type === "region-place") {
+        if (waiting?.mode !== "overview" || data.request !== waiting.request || !Number.isInteger(data.code)) return;
+        const region = waiting.context.region;
+        if (!region || (data.code !== region.playerPlace && !region.places.some(p => p.placeId === data.code))) return;
     } else if (data.type === "walk-to") {
         if (!waiting?.playing || data.request !== waiting.request || !Number.isInteger(data.code)) return;
         let cell;
