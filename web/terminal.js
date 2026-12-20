@@ -1915,8 +1915,8 @@ function updateSwipeTargetControls(disabled, active) {
     setActions(targetControls, active, disabled);
     main.classList.toggle("targeting-controls", active);
     if (active && main.classList.contains("in-world")) {
-        if (targetInfo.parentElement !== mainView) mainView.append(targetInfo);
-    } else if (targetInfo.parentElement !== targetControls) targetControls.prepend(targetInfo);
+        if (targetInfo.parentElement !== mainView) mainView.append(targetInfo, targetPad);
+    } else if (targetInfo.parentElement !== targetControls) targetControls.prepend(targetInfo, targetPad);
     const padParent = active ? targetPad : padActions.parentElement;
     if (directionPad.parentElement !== padParent) {
         if (active) targetPad.append(directionPad);
@@ -2000,14 +2000,12 @@ function updateKeyboardControls(disabled, canOpenKeyboard, showKeyboard, stopVis
 }
 
 function updateAimKeyboard() {
-    const onMap = targetInfo.parentElement === mainView;
-    const compactKeyboard = onMap && shortScreen.matches && !keyboard.hidden;
-    const inlineTools = onMap && targetNavigation.hidden;
-    main.classList.toggle("compact-aim", compactKeyboard || inlineTools);
-    const parent = compactKeyboard ? keyboard.lastElementChild : inlineTools ? targetInfo : viewTitle.parentElement;
+    const compactKeyboard = targetInfo.parentElement === mainView && shortScreen.matches && !keyboard.hidden;
+    main.classList.toggle("compact-aim", compactKeyboard);
+    const parent = compactKeyboard ? keyboard.lastElementChild : viewTitle.parentElement;
     if (zoom.parentElement !== parent) {
-        if (parent === viewTitle.parentElement) parent.append(zoom, mapKeyboardToggle);
-        else parent.append(mapKeyboardToggle, zoom);
+        if (compactKeyboard) parent.append(mapKeyboardToggle, zoom);
+        else parent.append(zoom, mapKeyboardToggle);
     }
 }
 
@@ -2471,7 +2469,8 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     if (previous !== activeView && activeView === views.terminal) {
         activeView.viewport.scrollTo(0, 0);
     }
-    const showWorld = mode !== "locate" && !inspectingMap && activeView !== views.terminal && !activeView.viewport.hidden;
+    const showWorld = !inspectingMap && activeView !== views.terminal && !activeView.viewport.hidden &&
+        (mode !== "locate" || !usesDpad());
     main.classList.toggle("in-play", playingGame);
     main.classList.toggle("in-world", showWorld);
     main.classList.toggle("inspecting-map", inspectingMap);
@@ -2479,7 +2478,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     main.classList.toggle("intro", intro);
     main.classList.toggle("in-store", !!menu?.store);
     mainView.classList.toggle("shop-view", !!menu?.store && !menu.store.home && !menu.store.inspectOnly);
-    hud.hidden = !showWorld || !world;
+    hud.hidden = !showWorld || !world || mode === "locate";
     if (hud.hidden) monsterHealth.hidden = true;
     viewTitle.textContent = getViewTitle({ character, outcome });
     zoom.hidden = activeView.viewport.hidden;
