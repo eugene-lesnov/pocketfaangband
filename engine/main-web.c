@@ -2421,13 +2421,14 @@ EM_JS(void, enable_walk_to, (void), {
 });
 
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
-        const char *key_sequence, const char *detail, bool combat), {
+        const char *key_sequence, const char *detail, const char *destination, bool combat), {
     const actions = Module['inputContext'].mapCell.actions;
     let action = actions.find((entry) => entry.code === code);
     if (!action) {
         action = { code, label: UTF8ToString(label), key };
         if (combat) action.combat = true;
         if (detail) action.detail = UTF8ToString(detail);
+        if (destination) action.destination = UTF8ToString(destination);
         if (key_sequence) action.keySequence = UTF8ToString(key_sequence);
         actions.push(action);
     }
@@ -2446,21 +2447,23 @@ static void describe_map_actions(int x, int y, int direction, unsigned enabled)
         int key = code == MAP_REST ? 'R' : command != CMD_NULL ? cmd_lookup_key(command, keymap) : 0;
         const char *label = code == MAP_CHANGE_SHAPE && player_is_shapechanged(player) ?
             "Return to normal" : map_action_labels[code];
-        char path[160];
+        char path[32];
+        const char *destination = NULL;
         struct loc grid = web_map_grid(x, y);
         if ((code == MAP_GO_UP || code == MAP_GO_DOWN) && square_ispath(player->cave, grid)) {
             const char *heading = path_direction(square_feat(player->cave, grid)->fidx);
-            int destination = player_get_next_place(player->place, heading, 1);
-            if (destination >= 0) {
-                strnfmt(path, sizeof(path), "Follow path %s · %s", heading, level_name(&world->levels[destination]));
+            int place = player_get_next_place(player->place, heading, 1);
+            if (place >= 0) {
+                strnfmt(path, sizeof(path), "Follow path %s", heading);
                 label = path;
+                destination = level_name(&world->levels[place]);
             }
         }
         const char *detail = (code == MAP_EQUIP_LIGHT || code == MAP_REFILL) && player_has(player, PF_UNLIGHT) ?
             "Unlight increases spell failure on lit squares." : NULL;
         const char *key_sequence = code == MAP_LEARN_SPECIALTY ? "S → l" : NULL;
         if (code == MAP_INSPECT) key_sequence = "I -";
-        add_map_action(x, y, direction, code, label, key, key_sequence, detail, code == MAP_BREATHE);
+        add_map_action(x, y, direction, code, label, key, key_sequence, detail, destination, code == MAP_BREATHE);
     }
 }
 

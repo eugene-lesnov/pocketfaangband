@@ -3971,10 +3971,17 @@ function renderMapActions(state) {
     const mapAttacks = [];
     const footer = [];
     const menuActions = routeMenuTrigger ? [] : actions.filter(inMapActionMenu).sort((a, b) => a.code - b.code);
-    for (const { code, label, key, keySequence, targets, detail, combat } of menuActions) {
+    for (const { code, label, key, keySequence, targets, detail, destination, combat } of menuActions) {
         const direction = targets?.length === 1 ? mapDirections[targets[0].direction] : undefined;
-        const button = makeInput("map-action", code, direction?.arrow ? `${label} ${direction.arrow}` : label);
-        if (direction) button.setAttribute("aria-label", `${label}, ${direction.name}`);
+        const announcement = [label, direction?.name, destination].filter(Boolean).join(", ");
+        const button = makeInput("map-action", code, direction?.arrow ? `${label} ${direction.arrow}` : label, announcement);
+        if (destination) {
+            const caption = document.createElement("span");
+            const place = document.createElement("small");
+            place.textContent = destination.replace(/ (\d+)$/, "\u00a0$1");
+            caption.append(button.firstChild, place);
+            button.append(caption);
+        }
         if (keySequence || key) setKeyHint(button, keySequence ?? keyFromCode(key));
         if (detail) {
             const hint = document.createElement("small");

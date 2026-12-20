@@ -1517,6 +1517,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .compact-controls #monster-commands { display: contents; }
 .compact-controls .game-controls-row:has(#monster-commands:not([hidden])) #stand-still-action { grid-area: auto; }
 #map-action-buttons small { font-size: 0.75rem; }
+#map-action-buttons span > small { display: block; margin-top: 0.125rem; color: var(--muted); }
 #movement-mode {
     display: grid;
     grid-row: 3;
