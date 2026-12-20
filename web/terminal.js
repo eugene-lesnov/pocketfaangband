@@ -2619,10 +2619,10 @@ function renderRegionalMap({ size, places, exits, playerPlace }) {
     regionPlayer.textContent = regionPlayer.hidden ? "" : `Your location · ${world.place}`;
     regionPlaces.style.setProperty("--region-size", size);
     regionPlaces.replaceChildren(...places.map((place) => {
-        const { index, placeId, name, topography, color, level, down, downColor, playerHere, east, south } = place;
+        const { index, placeId, name, color, level, down, downColor, playerHere, east, south } = place;
         const [key, direction] = directions[index] ?? [];
         const label = `Level ${level}`;
-        const announcement = [exits.includes(key) && direction, name, topography, label, down && `Down to ${down}`,
+        const announcement = [exits.includes(key) && direction, name, label, down && `Down to ${down}`,
             playerHere && "You are here"];
         const node = index === center ? document.createElement("div") :
             makeInput("region-place", placeId, name, announcement.filter(Boolean).join(", "));
@@ -2634,19 +2634,16 @@ function renderRegionalMap({ size, places, exits, playerPlace }) {
         if (index === center) node.classList.add("region-center");
         if (playerHere) {
             node.setAttribute("aria-current", "location");
-            const marker = document.createElement("span");
-            marker.className = "region-marker";
-            marker.textContent = "@";
-            marker.setAttribute("aria-hidden", "true");
-            node.prepend(marker);
+            node.prepend(openRegion.querySelector("svg").cloneNode(true));
         }
-        const details = [[topography], [label], [down && `↳ ${down}`, downColor]];
-        for (const [text, ink] of details) {
-            if (!text) continue;
-            const detail = document.createElement("small");
-            detail.textContent = text;
-            if (ink) detail.style.color = gameTextColor(ink);
-            node.append(detail);
+        const depth = document.createElement("small");
+        depth.textContent = label;
+        node.append(depth);
+        if (down) {
+            const destination = document.createElement("small");
+            destination.textContent = `(${down})`;
+            destination.style.color = gameTextColor(downColor);
+            node.append(destination);
         }
         return node;
     }));

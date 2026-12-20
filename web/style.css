@@ -1823,6 +1823,7 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     #region-places > * { padding-inline: 1px; }
 }
 #region-places small { color: var(--muted); font-size: max(0.75rem, 0.85em); font-weight: normal; }
+#region-places .region-center small:first-of-type { color: var(--text); }
 #region-places .region-center {
     background: color-mix(in srgb, var(--accent) 8%, var(--panel));
     border-color: var(--accent);
@@ -1833,15 +1834,14 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     border-color: var(--discovery);
     box-shadow: inset 0 0 0 1px var(--discovery);
 }
-#region-places .region-marker {
+#region-places [aria-current="location"] > svg {
     justify-self: center;
     margin-bottom: 0.2rem;
     width: 1.25rem;
-    border-radius: 50%;
-    background: var(--discovery);
-    color: var(--page);
-    font: bold 0.9375rem/1.25rem var(--mono);
+    height: 1.25rem;
+    color: var(--discovery);
 }
+#region-places [aria-current="location"] > svg circle { fill: currentColor; stroke: none; }
 #region-places .east-link::after, #region-places .south-link::before {
     content: "";
     position: absolute;
