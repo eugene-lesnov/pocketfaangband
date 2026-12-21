@@ -756,7 +756,8 @@ main:not(.dpad-controls) #map-list-actions { border-block: 1px solid var(--borde
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0;
 }
-.compact-controls:not(.swipe-response):has(#hero-actions:not([hidden])) #zoom { grid-column: 3; }
+.in-world:not(.dpad-controls) > .view:has(#map-keyboard-toggle[hidden]) #zoom { grid-column-start: 2; }
+.compact-controls:not(.swipe-response):has(#hero-actions:not([hidden])) #zoom { grid-column-end: 4; }
 .in-world:not(.dpad-controls):has(#open-full-map:not([hidden])) > .view {
     grid-template-columns: 15fr 15fr 45fr 25fr;
 }
@@ -1681,9 +1682,10 @@ main.in-world.targeting-controls > .view {
     grid-template-columns: 15fr 15fr [target-nav] 40fr [zoom] 30fr;
 }
 .in-world.targeting-controls:not(.compact-aim) > .view:has(#previous-target:not([hidden])) {
-    grid-template-columns: 15fr 15fr [zoom] 30fr [target-nav] 40fr;
+    grid-template-columns: 15fr 15fr 30fr [target-nav] 40fr;
 }
-.in-world.targeting-controls:not(.compact-aim) > .view:has(#target-navigation:not([hidden])) #zoom { grid-column: zoom; }
+.in-world.targeting-controls:not(.compact-aim) > .view:has(#look-center:not([hidden])) #zoom { grid-column: zoom; }
+.in-world.targeting-controls:not(.compact-aim) > .view:has(#previous-target:not([hidden])) #zoom { grid-column-end: target-nav; }
 .in-world #target-navigation { grid-area: map-tools / target-nav; }
 .in-world:not(.compact-aim) #target-caption, .compact-aim #target-info {
     grid-area: details;
