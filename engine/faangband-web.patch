@@ -4770,7 +4770,7 @@ index 4801e70..99e06f0 100644
 +#endif
  }
 diff --git a/src/ui-context.c b/src/ui-context.c
-index 7c7cf27..08b974c 100644
+index 7c7cf27..f26ed3e 100644
 --- a/src/ui-context.c
 +++ b/src/ui-context.c
 @@ -750,7 +750,7 @@ int context_menu_object(struct object *obj)
@@ -4804,22 +4804,22 @@ index 7c7cf27..08b974c 100644
 +	return commands[oid].nested_keymap > 0 && !player->wizard ? MN_ROW_INVALID : MN_ROW_VALID;
 +}
 +
-+static char web_debug_tag(struct menu *m, int oid)
++static char web_subcommand_tag(struct menu *m, int oid)
 +{
 +	const struct cmd_info *commands = menu_priv(m);
-+	return commands[oid].key[KEYMAP_MODE_ORIG];
++	int keyset = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
++	return commands[oid].key[keyset];
 +}
 +
 +static void web_render_subcommands(struct menu *m)
 +{
 +	const struct cmd_info *commands = menu_priv(m);
-+	int keyset = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
 +
 +	web_set_menu(m, m->cursor, NULL);
 +	web_set_menu_title(m->title);
 +	for (int i = 0; i < m->count; i++) {
 +		if (web_subcommand_valid(m, i) == MN_ROW_INVALID) continue;
-+		unsigned char key = commands[i].key[keyset];
++		unsigned char key = web_subcommand_tag(m, i);
 +		web_add_menu_row(i, commands[i].desc, NULL, NULL, key == KC_TAB ? '\t' : key, true);
 +	}
 +}
@@ -4849,7 +4849,7 @@ index 7c7cf27..08b974c 100644
  	/* Set up the menu */
 +#ifdef __EMSCRIPTEN__
 +	commands_menu.valid_row = web_subcommand_valid;
-+	if (list->keymap > 0) commands_menu.get_tag = web_debug_tag;
++	commands_menu.get_tag = web_subcommand_tag;
 +#endif
  	menu_init(&menu, MN_SKIN_SCROLL, &commands_menu);
  	menu_setpriv(&menu, list->len, list->list);

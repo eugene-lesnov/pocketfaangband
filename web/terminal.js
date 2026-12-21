@@ -5680,7 +5680,8 @@ document.addEventListener("keydown", (event) => {
         }
         const code = event.metaKey ? (key === "s" ? keyCode("Save") : 0) :
             /^[a-z]$/.test(key) ? key.charCodeAt(0) & 31 : 0;
-        if (mode === "command" && request !== undefined && !event.shiftKey && code) {
+        const menuShortcut = mode === "menu" && menu?.rows.some(row => row.enabled && row.key === code);
+        if ((mode === "command" || menuShortcut) && request !== undefined && !event.shiftKey && code) {
             event.preventDefault();
             if (!event.repeat) sendInput({ type: "key", code });
         }
