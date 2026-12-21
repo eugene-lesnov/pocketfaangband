@@ -3937,7 +3937,7 @@ function makeCombatButtons({ quickActions, roguelike }, mapAttacks) {
         const key = commandKey(command, roguelike);
         const button = makeKey(key, command[3], command[1]);
         button.classList.add("primary-action");
-        setKeyHint(button);
+        addMenuShortcut(button, key);
         return button;
     }).concat(mapAttacks);
 }
@@ -3955,7 +3955,7 @@ function makeExitRouteButton(symbol) {
     button.className = "exit-route";
     button.disabled = !route;
     button.setAttribute("aria-label", `Walk to the nearest ${label.toLowerCase()}`);
-    setKeyHint(button, symbol);
+    addMenuShortcut(button, symbol);
     if (!route) button.setAttribute("aria-description", "No known staircase or path");
     return button;
 }
@@ -3978,7 +3978,7 @@ function renderMapActions(state) {
             caption.append(button.firstChild, place);
             button.append(caption);
         }
-        if (keySequence || key) setKeyHint(button, keySequence ?? keyFromCode(key));
+        if (keySequence || key) addMenuShortcut(button, keySequence ?? keyFromCode(key));
         if (detail) {
             const hint = document.createElement("small");
             hint.textContent = detail;
@@ -4069,7 +4069,16 @@ main.addEventListener("click", (event) => {
 function keyBadge(label) {
     const badge = document.createElement("kbd");
     badge.textContent = label;
+    badge.setAttribute("aria-hidden", "true");
     return badge;
+}
+
+function addMenuShortcut(button, key) {
+    const label = keyNames.get(key) ?? key;
+    const badge = keyBadge(label);
+    if (label.length > 3) badge.className = "wide-key";
+    button.prepend(badge);
+    button.setAttribute("aria-description", `Shortcut: ${label}`);
 }
 
 function keyFromCode(code) {
@@ -4090,7 +4099,6 @@ function setKeyHint(button, key = button.dataset.key) {
     if (!badge) {
         badge = keyBadge(label);
         badge.className = "key-hint";
-        badge.setAttribute("aria-hidden", "true");
         button.append(badge);
     } else if (badge.textContent !== label) {
         badge.textContent = label;
@@ -4132,7 +4140,7 @@ mapLists.addEventListener("focusout", (event) => {
 
 mapListActions.replaceChildren(...visibleListCommands.map(([key, announcement, , label]) => {
     const button = makeKey(key, label, announcement);
-    setKeyHint(button);
+    addMenuShortcut(button, key);
     return button;
 }));
 
@@ -4219,8 +4227,11 @@ function renderActionsPanel() {
         return;
     }
     if (openPanel === "commands" && world?.quickActions?.commanding) {
-        actionsScreen.replaceChildren(...monsterCommandsList.map(([key, label]) =>
-            makeInput("quick-action", keyCode(key), label)));
+        actionsScreen.replaceChildren(...monsterCommandsList.map(([key, label]) => {
+            const button = makeInput("quick-action", keyCode(key), label);
+            addMenuShortcut(button, key);
+            return button;
+        }));
         return;
     }
     let commands;
@@ -4238,11 +4249,7 @@ function renderActionsPanel() {
         const key = commandKey(entry, world?.roguelike);
         const label = entry[1];
         const button = makeKey(key, label);
-        if (key !== "Tab") {
-            const shortcut = keyNames.get(key) ?? key;
-            button.prepend(keyBadge(shortcut));
-            button.setAttribute("aria-description", `Shortcut: ${shortcut}`);
-        }
+        addMenuShortcut(button, key);
         return button;
     });
     if (openPanel === "menu") {
@@ -4619,18 +4626,16 @@ function renderMenu(state, description = state?.listChoice ? "" : state?.descrip
             }
             description.append(detail);
         }
-        const price = document.createElement("span");
-        price.className = "price";
-        price.classList.toggle("unaffordable", !!row.unaffordable);
-        price.textContent = row.price;
         const ending = outcome && ["n", "q"].some((key) => row.key === keyCode(key));
-        const rowKey = row.key ? keyFromCode(row.key) : "";
-        if (state.birth || ending) {
-            button.replaceChildren(description);
-            if (rowKey) setKeyHint(button, rowKey);
-        } else {
-            button.replaceChildren(keyBadge(rowKey), description, price);
-            if (rowKey) button.setAttribute("aria-description", `Shortcut: ${rowKey}`);
+        button.replaceChildren(description);
+        if (ending) setKeyHint(button, keyFromCode(row.key));
+        else if (row.key) addMenuShortcut(button, keyFromCode(row.key));
+        if (row.price) {
+            const price = document.createElement("span");
+            price.className = "price";
+            price.classList.toggle("unaffordable", !!row.unaffordable);
+            price.textContent = row.price;
+            button.append(price);
         }
         button.setAttribute("aria-label",
             [label, query && row.group !== label ? row.group : "", state.birth ? "" : row.detail, row.spellInfo,
@@ -4649,7 +4654,7 @@ function renderMenu(state, description = state?.listChoice ? "" : state?.descrip
                 glyph.textContent = String.fromCodePoint(symbol);
                 styleGlyph(glyph, color);
             }
-            button.firstElementChild.replaceWith(glyph);
+            button.prepend(glyph);
         }
         if (group !== row.group) {
             group = row.group;
