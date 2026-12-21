@@ -4123,7 +4123,7 @@ index f888d57..f9739b8 100644
  
  #endif /* !TRAP_H */
 diff --git a/src/ui-birth.c b/src/ui-birth.c
-index d57b1f3..9a19a5d 100644
+index d57b1f3..9321cd3 100644
 --- a/src/ui-birth.c
 +++ b/src/ui-birth.c
 @@ -123,6 +123,10 @@ static enum birth_stage textui_birth_quickstart(void)
@@ -4148,7 +4148,7 @@ index d57b1f3..9a19a5d 100644
 +	web_set_menu(m, m->cursor, NULL);
 +	web_set_menu_title("Choose world map");
 +	for (int i = 0; i < m->count; ++i)
-+		web_add_menu_row(i, maps[i].name, maps[i].description, NULL, lower_case[i], true);
++		web_add_menu_row(i, maps[i].name, maps[i].description, NULL, web_menu_key(m, i), true);
 +}
 +#endif
 +
@@ -4253,7 +4253,7 @@ index d57b1f3..9a19a5d 100644
 +				"Buy stats with points." :
 +				"Roll stats randomly.";
 +		}
-+		web_add_menu_row(i, data->items[i], detail, NULL, 0, true);
++		web_add_menu_row(i, data->items[i], detail, NULL, web_menu_key(menu, i), true);
 +	}
 +	web_menu_action('?', "Help");
 +	web_menu_action('=', "Birth options");
@@ -4770,7 +4770,7 @@ index 4801e70..99e06f0 100644
 +#endif
  }
 diff --git a/src/ui-context.c b/src/ui-context.c
-index 7c7cf27..6db86af 100644
+index 7c7cf27..08b974c 100644
 --- a/src/ui-context.c
 +++ b/src/ui-context.c
 @@ -750,7 +750,7 @@ int context_menu_object(struct object *obj)
@@ -4793,7 +4793,7 @@ index 7c7cf27..6db86af 100644
  	selected = menu_dynamic_select(m);
  
  	menu_dynamic_free(m);
-@@ -1153,10 +1157,52 @@ static void cmd_sub_entry(struct menu *menu, int oid, bool cursor, int row,
+@@ -1153,10 +1157,48 @@ static void cmd_sub_entry(struct menu *menu, int oid, bool cursor, int row,
  	}
  }
  
@@ -4818,13 +4818,9 @@ index 7c7cf27..6db86af 100644
 +	web_set_menu(m, m->cursor, NULL);
 +	web_set_menu_title(m->title);
 +	for (int i = 0; i < m->count; i++) {
-+		char key[16] = "";
 +		if (web_subcommand_valid(m, i) == MN_ROW_INVALID) continue;
-+		if (commands[i].key[keyset]) {
-+			struct keypress kp = { EVT_KBRD, commands[i].key[keyset], 0 };
-+			keypress_to_readable(key, sizeof(key), kp);
-+		}
-+		web_add_menu_row(i, commands[i].desc, NULL, key, 0, true);
++		unsigned char key = commands[i].key[keyset];
++		web_add_menu_row(i, commands[i].desc, NULL, NULL, key == KC_TAB ? '\t' : key, true);
 +	}
 +}
 +
@@ -4847,7 +4843,7 @@ index 7c7cf27..6db86af 100644
  {
  	struct menu menu;
  	menu_iter commands_menu = { NULL, NULL, cmd_sub_entry, NULL, NULL };
-@@ -1171,12 +1217,31 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1171,12 +1213,31 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  	bool result = false;
  
  	/* Set up the menu */
@@ -4879,7 +4875,7 @@ index 7c7cf27..6db86af 100644
  
  	/* Set up the screen */
  	screen_save();
-@@ -1186,11 +1251,18 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1186,11 +1247,18 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  		/* Select an entry */
  		evt = menu_select(&menu, 0, true);
  
@@ -4901,7 +4897,7 @@ index 7c7cf27..6db86af 100644
  				break;
  			} else {
  				/*
-@@ -1201,13 +1273,12 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1201,13 +1269,12 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  				 * Look up the list of commands for the nested
  				 * menu.
  				 */
@@ -4919,7 +4915,7 @@ index 7c7cf27..6db86af 100644
  						break;
  					}
  				} else {
-@@ -1239,12 +1310,21 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1239,12 +1306,21 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  	return result;
  }
  
@@ -4942,7 +4938,7 @@ index 7c7cf27..6db86af 100644
  	else
  		return false;
  }
-@@ -1278,6 +1358,11 @@ struct cmd_info *textui_action_menu_choose(void)
+@@ -1278,6 +1354,11 @@ struct cmd_info *textui_action_menu_choose(void)
  
  	if (!command_menu)
  		command_menu = menu_new(MN_SKIN_SCROLL, &command_menu_iter);
@@ -7673,10 +7669,10 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..706a9fe 100644
+index 1182f0e..5e1bf18 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,175 @@
+@@ -24,6 +24,177 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -7806,13 +7802,15 @@ index 1182f0e..706a9fe 100644
 +	const char *value, const char *temporary, bool known_rune, int symbol, int label_attr, int symbol_attr);
 +void web_poll_interrupt(void);
 +void web_set_menu(const struct menu *menu, int cursor, const char *prompt);
++char web_menu_key(const struct menu *menu, int row);
 +void web_set_menu_selection_title(const char *title);
 +void web_set_menu_title(const char *title);
 +void web_set_pickup_menu(void);
 +int web_preferred_save_cursor(const char *const *names, int count, int cursor);
 +void web_set_options_title(const char *title, bool defaults_saved);
 +bool web_has_mouse(void);
-+void web_add_option_toggle(int row, const char *label, const char *detail, bool checked, bool enabled);
++void web_add_option_toggle(const struct menu *menu, int row, const char *label,
++	const char *detail, bool checked, bool enabled);
 +bool web_sync_profile(void);
 +void web_set_option_notice(const char *message);
 +void web_set_menu_sections(int current, int available);
@@ -7852,7 +7850,7 @@ index 1182f0e..706a9fe 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +235,10 @@ struct command_list
+@@ -67,6 +238,10 @@ struct command_list
  	int keymap;
  };
  
@@ -7863,7 +7861,7 @@ index 1182f0e..706a9fe 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +276,7 @@ ui_event inkey_m(void);
+@@ -104,6 +279,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -7871,7 +7869,7 @@ index 1182f0e..706a9fe 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +287,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +290,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -9478,7 +9476,7 @@ index b19545e..a4a1b16 100644
  
  	/* Track object for object recall */
 diff --git a/src/ui-options.c b/src/ui-options.c
-index 2bd8bbb..f1d964a 100644
+index 2bd8bbb..b3aabf6 100644
 --- a/src/ui-options.c
 +++ b/src/ui-options.c
 @@ -20,6 +20,7 @@
@@ -9719,7 +9717,7 @@ index 2bd8bbb..f1d964a 100644
 +	for (int pos = 0; pos < m->filter_count; pos++) {
 +		int oid = m->filter_list[pos];
 +		if (oid == OPT_solid_walls) {
-+			web_add_menu_row(pos, "Wall style", NULL, wall_styles[web_wall_style()], 0, true);
++			web_add_menu_row(pos, "Wall style", NULL, wall_styles[web_wall_style()], web_menu_key(m, pos), true);
 +			continue;
 +		}
 +		const char *detail = NULL;
@@ -9728,7 +9726,7 @@ index 2bd8bbb..f1d964a 100644
 +		else if (oid == OPT_rogue_like_commands)
 +			detail = "Command letters in item inscriptions depend on this keyset.";
 +		bool selectable = enabled && !(oid == OPT_pickup_inven && options[OPT_pickup_always]);
-+		web_add_option_toggle(pos, option_desc(oid), detail, options[oid], selectable);
++		web_add_option_toggle(m, pos, option_desc(oid), detail, options[oid], selectable);
 +	}
 +	if (m->context_hook) {
 +		web_menu_action('s', "Save as default options");
@@ -9958,7 +9956,7 @@ index 2bd8bbb..f1d964a 100644
 +	web_set_menu_title("Ego item ignore menu");
 +	for (int i = 0; i < m->count; i++) {
 +		const struct ego_desc *choice = &choices[i];
-+		web_add_option_toggle(i, format("%s %s", quality_choices[choice->itype].name,
++		web_add_option_toggle(m, i, format("%s %s", quality_choices[choice->itype].name,
 +			e_info[choice->e_idx].name), NULL,
 +			ego_is_ignored(choice->e_idx, choice->itype), true);
 +	}
@@ -10045,7 +10043,7 @@ index 2bd8bbb..f1d964a 100644
 +		const ignore_choice *choice = &choices[i];
 +		char name[80];
 +		object_kind_name(name, sizeof(name), choice->kind, choice->aware);
-+		web_add_option_toggle(i, name, NULL, choice->kind->ignore &
++		web_add_option_toggle(m, i, name, NULL, choice->kind->ignore &
 +			(choice->aware ? IGNORE_IF_AWARE : IGNORE_IF_UNAWARE), true);
 +	}
 +}
