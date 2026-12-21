@@ -2455,7 +2455,8 @@ static void describe_map_actions(int x, int y, int direction, unsigned enabled)
     for (int code = 0; code < MAP_CELL_ACTION_COUNT; code++) {
         if (!(enabled & (1U << code))) continue;
         cmd_code command = map_action_commands[code];
-        int key = code == MAP_REST ? 'R' : command != CMD_NULL ? cmd_lookup_key(command, keymap) : 0;
+        int key = code == MAP_REST ? 'R' : code == MAP_DETAILS ? '/' :
+            command != CMD_NULL ? cmd_lookup_key(command, keymap) : 0;
         const char *label = code == MAP_CHANGE_SHAPE && player_is_shapechanged(player) ?
             "Return to normal" : map_action_labels[code];
         char path[32];

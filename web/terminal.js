@@ -5660,12 +5660,15 @@ document.addEventListener("keydown", (event) => {
         }
         return;
     }
-    if (!mapCellActions.hidden && context.mapCell.here && !mapDirectionAction && ["<", ">"].includes(event.key)) {
-        event.preventDefault();
+    const exitKey = context.mapCell?.here && ["<", ">"].includes(event.key);
+    if (!mapCellActions.hidden && !mapDirectionAction && (exitKey || event.key === "/")) {
         const key = keyCode(event.key);
         const action = context.mapCell.actions.find(action => inMapActionMenu(action) && action.key === key);
-        if (action && !event.repeat) sendMapAction(action);
-        return;
+        if (action || exitKey) {
+            event.preventDefault();
+            if (action && !event.repeat) sendMapAction(action);
+            return;
+        }
     }
     const navigationMenu = !mapLists.hidden ? mapLists :
         !mapCellActions.hidden && context.mapCell?.here && !mapDirectionAction ? mapCellActions : undefined;
