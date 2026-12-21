@@ -535,9 +535,22 @@ bool web_read_text(char *buf, size_t size)
     return web_read_text_fields(buf, size, NULL, 0) == 1;
 }
 
-EM_JS(void, web_set_direction_center, (bool available), {
-    Module['inputContext'] = { center: !!available };
-});
+static const char *direction_center_label(cmd_code command)
+{
+    if (command == CMD_OPEN && chest_check(player, player->grid, CHEST_OPENABLE))
+        return "Open here";
+    if (command == CMD_DISARM && chest_check(player, player->grid, CHEST_TRAPPED))
+        return "Disarm here";
+    return NULL;
+}
+
+void web_set_direction_center(bool available)
+{
+    const char *label = available ? direction_center_label(direction_command) : NULL;
+    EM_ASM({
+        Module['inputContext'] = { centerLabel: $0 ? UTF8ToString($0) : undefined };
+    }, label);
+}
 
 EM_JS(bool, web_uses_dpad, (void), {
     return Module['usesDpad']();
@@ -2418,7 +2431,7 @@ EM_JS(void, enable_walk_to, (void), {
 });
 
 EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *label, int key,
-        const char *key_sequence, const char *detail, const char *destination, bool combat), {
+        const char *key_sequence, const char *detail, const char *destination, bool combat, const char *center_label), {
     const actions = Module['inputContext'].mapCell.actions;
     let action = actions.find((entry) => entry.code === code);
     if (!action) {
@@ -2430,6 +2443,7 @@ EM_JS(void, add_map_action, (int x, int y, int direction, int code, const char *
         actions.push(action);
     }
     if (direction) {
+        if (center_label) action.centerLabel = UTF8ToString(center_label);
         if (!action.targets) action.targets = [];
         action.targets.push({ x, y, direction });
     }
@@ -2460,7 +2474,9 @@ static void describe_map_actions(int x, int y, int direction, unsigned enabled)
             "Unlight increases spell failure on lit squares." : NULL;
         const char *key_sequence = code == MAP_LEARN_SPECIALTY ? "S → l" : NULL;
         if (code == MAP_INSPECT) key_sequence = "I -";
-        add_map_action(x, y, direction, code, label, key, key_sequence, detail, destination, code == MAP_BREATHE);
+        const char *center_label = direction == DIR_TARGET ? direction_center_label(command) : NULL;
+        add_map_action(x, y, direction, code, label, key, key_sequence, detail, destination,
+            code == MAP_BREATHE, center_label);
     }
 }
 
