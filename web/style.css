@@ -713,9 +713,9 @@ main:not(.dpad-controls) #map-list-actions { border-block: 1px solid var(--borde
     --map-button-size: 48px;
     grid-template:
         "prompt prompt prompt prompt" auto
+        "content content content content" minmax(var(--map-min-height, 0px), 1fr)
         "journal journal journal journal" var(--journal-track, var(--journal-height))
         "save save save save" auto
-        "content content content content" minmax(var(--map-min-height, 0px), 1fr)
         "details details details details" fit-content(45%)
         "target-pad target-pad target-pad target-pad" auto
         ". . . ." var(--map-tools-gap, 4px)
@@ -725,10 +725,10 @@ main:not(.dpad-controls) #map-list-actions { border-block: 1px solid var(--borde
     border: 0;
     border-radius: 0;
 }
-:is(.in-world, .inspecting-map):not(.dpad-controls) > .view::before {
+:is(.in-world, .inspecting-map):not(.dpad-controls) > .view::after {
     content: "";
     position: absolute;
-    grid-area: prompt-start / 1 / var(--map-border-end, content-end) / -1;
+    grid-area: prompt-start / 1 / save-end / -1;
     inset: 0;
     z-index: 1;
     border: 1px solid var(--border);
@@ -737,7 +737,7 @@ main:not(.dpad-controls) #map-list-actions { border-block: 1px solid var(--borde
 }
 :is(.in-world, .inspecting-map):not(.dpad-controls) > .view > .screen { grid-area: content; }
 :is(.in-world, .inspecting-map):not(.dpad-controls) > .view > .screen:not(:focus-visible) { outline: none; }
-.in-world:not(.dpad-controls) > .view > .screen { border-radius: 0 0 0.4375rem 0.4375rem; }
+.in-world:not(.dpad-controls) :is(#map-screen, #target-screen) { border-radius: 0.4375rem 0.4375rem 0 0; }
 :is(.in-world, .inspecting-map):not(.dpad-controls) > .view > .view-bar { display: contents; }
 :is(.in-world, .inspecting-map):not(.dpad-controls) :is(#open-menu, #zoom, #map-keyboard-toggle) {
     position: relative;
@@ -792,13 +792,13 @@ main:not(.dpad-controls):is(.choosing, .inspecting-map, .swipe-message-pause)
     display: grid;
     grid-template-rows: calc(0.8125rem * 1.2) 3px;
     gap: 0.25rem;
-    inset: 0.5rem 0.5rem auto;
+    inset: auto 0 0;
     margin: 0;
-    padding: 0;
+    padding: 0.625rem 0.5rem 0.25rem;
     min-width: 0;
-    width: calc(100% - 1rem);
+    width: 100%;
     border-radius: 0;
-    background: transparent;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--map) 80%, transparent) 0.625rem, var(--map));
 }
 :is(.in-world, .inspecting-map):not(.dpad-controls) #monster-name {
     margin: 0;
@@ -1148,10 +1148,9 @@ main:not(.dpad-controls) #map, .map-surface .term-line { pointer-events: none; }
     text-align: start;
     font: inherit;
 }
-main:not(.dpad-controls) #message-row { grid-template-columns: minmax(0, 1fr) auto; }
+main:not(.dpad-controls, .in-world) #message-row { grid-template-columns: minmax(0, 1fr) auto; }
 main:not(.dpad-controls) #message-row > :is(#journal, #command-prompt) { grid-area: 1 / 1; }
 main:not(.dpad-controls, .in-world) #message-recall { grid-area: 1 / 2; margin: 0.25rem 0.25rem 0.25rem 0; }
-.in-world:not(.dpad-controls) #message-row { grid-template-columns: minmax(0, 1fr); background: var(--map); border-radius: 0.4375rem 0.4375rem 0 0; }
 :is(#journal, #message-pause) { margin: 0.25rem; }
 #journal {
     display: grid;
@@ -1228,11 +1227,7 @@ main:not(.dpad-controls) .shop-view {
     background-color: transparent;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 35%, transparent);
 }
-.in-world:not(.dpad-controls) #journal {
-    background: var(--map);
-    border-radius: 0.4375rem 0.4375rem 0 0;
-    box-shadow: none;
-}
+.in-world:not(.dpad-controls) #journal { box-shadow: none; }
 .in-world:not(.dpad-controls) #journal:has(#latest-message:empty):not(:active) {
     background: var(--map);
     box-shadow: none;
@@ -1296,6 +1291,8 @@ main.swipe-message-pause #message-pause { grid-template-columns: minmax(0, 1fr);
 .controls[inert] { opacity: 0.65; }
 #command-prompt {
     grid-area: journal;
+    display: grid;
+    align-content: safe center;
     height: var(--journal-height);
     min-height: 0;
     margin: 0;
@@ -1310,9 +1307,9 @@ main.swipe-message-pause #message-pause { grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
     text-align: start;
 }
-.in-world:not(.dpad-controls) :is(#command-prompt, #message-pause, #save-status:not(.error)) {
+.in-world:not(.dpad-controls) :is(#journal, #command-prompt, #message-pause, #save-status:not(.error)) {
     border: 0;
-    border-radius: 0.4375rem 0.4375rem 0 0;
+    border-radius: 0 0 0.4375rem 0.4375rem;
     background: var(--map);
 }
 .command-warning { margin: 0; padding: 0.625rem; color: var(--accent); font-size: 0.875rem; line-height: 1.45; white-space: pre-line; }
@@ -1675,12 +1672,10 @@ main:not(.in-world) #target-pad:has(#direction-pad:not([hidden])) { padding-bloc
 #target-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.375rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
 #target-footer > button { flex: 1; min-width: 0; padding-inline: 0.25rem; overflow-wrap: anywhere; }
 main.in-world.targeting-controls > .view {
-    --map-border-end: details-end;
     --map-min-height: 3rem;
     min-height: calc(var(--journal-height) + 2 * var(--map-button-size) + var(--map-min-height) + 0.5rem);
 }
 .in-world.targeting-controls > .view:has(> #message-row[hidden]) { --journal-track: 0px; }
-.in-world.targeting-controls:not(.dpad-controls) > .view > .screen { border-radius: 0; }
 .in-world:not(.compact-aim) #target-info { display: contents; }
 .in-world.targeting-controls:not(.compact-aim) > .view:has(#look-center:not([hidden])) {
     grid-template-columns: 15fr 15fr [target-nav] 40fr [zoom] 30fr;
@@ -1694,13 +1689,14 @@ main.in-world.targeting-controls > .view {
 .in-world:not(.compact-aim) #target-caption, .compact-aim #target-info {
     grid-area: details;
     align-content: center;
-    min-height: calc(var(--map-button-size) + 0.25rem);
-    padding: 0.375rem 0.625rem;
+    min-height: var(--map-button-size);
+    margin-block-start: 0.25rem;
+    padding: 0.25rem 0.625rem;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--panel);
-    border-top: 1px solid var(--border);
-    border-radius: 0 0 0.4375rem 0.4375rem;
+    border: 1px solid var(--border);
+    border-radius: 0.4375rem;
 }
 main.targeting-controls .controls { flex-shrink: 1; min-height: 0 !important; }
 main.targeting-controls .game-controls-row { display: none; }
@@ -1709,25 +1705,25 @@ main.targeting-controls .game-controls-row { display: none; }
 .in-world #target-pad:has(#direction-pad[hidden]) { display: none; }
 .in-world #target-controls > #keyboard { margin: 0; }
 main.in-world.compact-aim > .view {
+    --map-min-height: 6rem;
     --map-tools-height: 0px;
     --map-tools-gap: 0px;
-    min-height: calc(var(--journal-height) + var(--map-min-height) + var(--map-button-size) + 0.25rem);
+    min-height: min-content;
 }
 .compact-aim :is(#open-menu, #look-center svg) { display: none; }
-.compact-aim #target-info { min-height: 44px; padding: 0.125rem 0.25rem 0.125rem 0.625rem; }
-.compact-aim #keyboard { --map-button-size: 44px; --map-button-background: var(--button); }
+.compact-aim #target-info {
+    align-items: safe center;
+    min-height: 44px;
+    max-height: 5.5rem;
+    padding: 0.125rem 0.25rem 0.125rem 0.625rem;
+}
+.compact-aim #keyboard { --map-button-size: 44px; --map-button-background: var(--button); overflow-y: auto; }
 .compact-aim #zoom { flex: 0 0 88px; }
 .compact-aim #map-keyboard-toggle { flex: 0 0 44px; }
-.compact-aim .view:has(#monster-health:not([hidden])) {
-    --journal-lines: 1;
-    --journal-height: max(48px, calc(var(--journal-text-height) + 1.75rem));
-}
-.compact-aim #monster-health:not([hidden]) ~ #message-row #journal { padding-block-end: 1.5rem; }
 .in-world.compact-aim #monster-health {
-    grid-area: journal;
     grid-template: auto / minmax(0, auto) minmax(50%, 1fr);
     align-items: center;
-    inset-block: auto 0.25rem;
+    padding-block: 0.5rem 0.25rem;
 }
 #terminal-keys { grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
 .keyboard-icon { vertical-align: middle; }
