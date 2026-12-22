@@ -918,13 +918,20 @@ main:not(.dpad-controls):is(.choosing, .inspecting-map, .swipe-message-pause)
     line-height: 1.4;
 }
 #splash-screen blockquote {
-    max-width: 32ch;
+    max-width: 100%;
     margin: 0 0 auto;
     color: var(--muted);
     font: 1.0625rem/1.55 Georgia, serif;
+    text-wrap: balance;
 }
 #splash-screen nav { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
 #splash-screen a { display: grid; align-items: center; min-height: 44px; font-size: 0.875rem; }
+@media (max-height: 700px) {
+    #splash-screen, .splash-content { gap: 0.5rem; }
+    #splash-screen { padding-block: 0.5rem; }
+    #splash-screen nav { row-gap: 0; }
+    .splash-crown { font-size: min(5.25cqi, 1.8dvh); }
+}
 .intro .view-bar { min-height: 0; }
 .intro #view-title { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .intro #terminal-keys :is(#cancel-key, #keyboard-toggle) { display: none !important; }
