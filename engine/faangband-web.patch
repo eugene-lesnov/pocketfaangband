@@ -7325,7 +7325,7 @@ index b689c40..4b9cb0e 100644
  
  
 diff --git a/src/ui-input.c b/src/ui-input.c
-index 516b0d7..fab8605 100644
+index 516b0d7..c79f985 100644
 --- a/src/ui-input.c
 +++ b/src/ui-input.c
 @@ -22,6 +22,9 @@
@@ -7783,17 +7783,19 @@ index 516b0d7..fab8605 100644
  				ke = inkey_ex();
  			}
  
-@@ -1590,6 +1781,17 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1590,6 +1781,19 @@ static bool textui_get_aim_dir(int *dp)
  
  	/* Auto-target if requested */
  	if (OPT(player, use_old_target) && target_okay() && !dir) dir = 5;
 +#ifdef __EMSCRIPTEN__
 +	struct loc location = loc(0, 0);
++	const bool dpad = web_uses_dpad();
 +	bool selecting = false;
-+	if (!web_uses_dpad() && !dir && !target_okay()) {
++	if (!dir && !target_okay()) {
 +		struct point_set *targets = target_get_monsters(TARGET_KILL, NULL, false);
 +		if (point_set_size(targets)) {
-+			target_set_monster(square_monster(cave, targets->pts[0]));
++			if (dpad) location = targets->pts[0];
++			else target_set_monster(square_monster(cave, targets->pts[0]));
 +		}
 +		point_set_dispose(targets);
 +	}
@@ -7801,7 +7803,7 @@ index 516b0d7..fab8605 100644
  
  	/* Ask until satisfied */
  	while (!dir) {
-@@ -1606,8 +1808,45 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1606,8 +1810,45 @@ static bool textui_get_aim_dir(int *dp)
  			p = "Direction ('5' for target, '*' or <click> to re-target, Escape to cancel)? ";
  
  		/* Get a command (or Cancel) */
@@ -7810,7 +7812,7 @@ index 516b0d7..fab8605 100644
 +#ifdef __EMSCRIPTEN__
 +		enum web_input_mode previous = web_set_input_mode(WEB_INPUT_AIM);
 +		if (selecting && !location.x && !target_okay()) selecting = false;
-+		web_set_aim_options(selecting, location);
++		web_set_aim_options(location);
 +#endif
 +		bool entered = get_com_ex(p, &ke);
 +#ifdef __EMSCRIPTEN__
@@ -7824,7 +7826,7 @@ index 516b0d7..fab8605 100644
 +				dir = ke.key.code;
 +			continue;
 +		}
-+		if (!web_uses_dpad() && ke.type == EVT_KBRD && ke.key.code == 'r') {
++		if (ke.type == EVT_KBRD && ke.key.code == 'r') {
 +			struct loc grid = location;
 +			if (!grid.x) target_get(&grid);
 +			if (square_in_bounds_fully(cave, grid)) {
@@ -7849,7 +7851,7 @@ index 516b0d7..fab8605 100644
  		if (ke.type == EVT_MOUSE) {
  			if (ke.mouse.button == 1) {
  				if (target_set_interactive(TARGET_KILL,
-@@ -1625,18 +1864,38 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1625,18 +1866,41 @@ static bool textui_get_aim_dir(int *dp)
  					dir = 5;
  			} else if (ke.key.code == '\'') {
  				/* Set to closest target */
@@ -7869,7 +7871,10 @@ index 516b0d7..fab8605 100644
  			} else if (ke.key.code == 't' || ke.key.code == '5' ||
  					   ke.key.code == '0' || ke.key.code == '.') {
 +#ifdef __EMSCRIPTEN__
-+				if (location.x) target_set_location(location.y, location.x);
++				if (location.x) {
++					web_get_map_aim_dir(&dir, location);
++					continue;
++				}
 +#endif
  				if (target_okay()) {
  					dir = 5;
@@ -7877,7 +7882,7 @@ index 516b0d7..fab8605 100644
  					need_beep = true;
  				}
 +#ifdef __EMSCRIPTEN__
-+			} else if (selecting) {
++			} else if (dpad || selecting) {
 +				int direction = target_dir_allow(ke.key, false, true);
 +				if (direction == ESCAPE) return false;
 +				if (direction > 0 && direction < 10) {
@@ -7889,7 +7894,7 @@ index 516b0d7..fab8605 100644
  			} else {
  				/* Possible direction */
  				int keypresses_handled = 0;
-@@ -1659,12 +1918,12 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1659,12 +1923,12 @@ static bool textui_get_aim_dir(int *dp)
  						break;
  					}
  
@@ -7904,7 +7909,7 @@ index 516b0d7..fab8605 100644
  					ke = inkey_ex();
  				}
  			}
-@@ -1684,6 +1943,20 @@ static bool textui_get_aim_dir(int *dp)
+@@ -1684,6 +1948,20 @@ static bool textui_get_aim_dir(int *dp)
  	return (true);
  }
  
@@ -7925,7 +7930,7 @@ index 516b0d7..fab8605 100644
  /**
   * Get a location from the user.
   *
-@@ -1796,9 +2069,21 @@ static int textui_get_count(void)
+@@ -1796,9 +2074,21 @@ static int textui_get_count(void)
  	while (1) {
  		struct keypress ke;
  
@@ -7947,7 +7952,7 @@ index 516b0d7..fab8605 100644
  		if (ke.code == ESCAPE)
  			return -1;
  
-@@ -1887,6 +2172,21 @@ ui_event textui_get_command(int *count)
+@@ -1887,6 +2177,21 @@ ui_event textui_get_command(int *count)
  		if (ke.type == EVT_DISCONNECT) {
  			break;
  		}
@@ -7970,7 +7975,7 @@ index 516b0d7..fab8605 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..5e1bf18 100644
+index 1182f0e..8f2b692 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,177 @@
@@ -8025,7 +8030,7 @@ index 1182f0e..5e1bf18 100644
 +bool web_uses_dpad(void);
 +struct loc web_direction_grid(int x, int y);
 +struct loc web_target_grid(int x, int y);
-+void web_set_aim_options(bool selecting, struct loc location);
++void web_set_aim_options(struct loc location);
 +bool web_cycle_aim(int step, struct loc *location);
 +bool web_aim_at_cell(int x, int y, struct loc *location);
 +void web_move_aim(int direction, struct loc *location);
