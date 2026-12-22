@@ -1,14 +1,19 @@
 diff --git a/docs/command.rst b/docs/command.rst
-index 8e4f3b3..7aef934 100644
+index 8e4f3b3..2bba93f 100644
 --- a/docs/command.rst
 +++ b/docs/command.rst
-@@ -141,6 +141,36 @@ Go down staircase or along a path (``>``)
+@@ -141,6 +141,43 @@ Go down staircase or along a path (``>``)
    will take you on a path to a more dangerous level. See "Go Up Staircase" for
    more info. This command takes some energy.
  
 +Start exploring (``p``)
-+  With no monsters in view, ``p`` rests as needed (like ``R`` followed
-+  by ``&``), then follows known routes to unexplored parts of the level.
++  With no monsters in view, ``p`` follows known routes to unexplored
++  parts of the level. It rests first if needed and there is a route or
++  something to pick up. It will not rest on damaging terrain. If a
++  detected monster is within five grids, exploration stops before resting,
++  picking a lock or digging through rubble. You cannot explore while confused,
++  hallucinating, blind, poisoned, bleeding, faint from hunger or starving,
++  or while the Black Breath, Word of Recall or Deep Descent is active.
 +  You can cross glyphs of warding, pick locks, and dig through impassable
 +  rubble when you have a chance to clear it. If you fail to pick a lock or
 +  clear rubble, exploration stops after that attempt. Press ``p`` to explore
@@ -22,6 +27,8 @@ index 8e4f3b3..7aef934 100644
 +  unexplored area. It collects more distant items before finishing the
 +  level if they are reachable. The usual pickup rules apply, including
 +  limits such as ``=g5``. Ignored items are skipped.
++  If a monster comes into view as you step onto a pile, you only pick
++  up gold.
 +
 +  Exploration stops when you notice a monster, staircase, wilderness path,
 +  secret door, or other new item of interest. One message describes
@@ -335,7 +342,7 @@ index d09e0ed..6840abe 100644
  	int light;
  	int16_t mon;
 diff --git a/src/cmd-cave.c b/src/cmd-cave.c
-index 626df6b..fe2602d 100644
+index 626df6b..f81dc73 100644
 --- a/src/cmd-cave.c
 +++ b/src/cmd-cave.c
 @@ -49,6 +49,9 @@
@@ -452,7 +459,29 @@ index 626df6b..fe2602d 100644
  }
  
  static void do_cmd_steal_aux(int dir)
-@@ -1300,26 +1331,49 @@ void move_player(int dir, bool disarm)
+@@ -1279,6 +1310,21 @@ void do_cmd_steal(struct command *cmd)
+ 	do_cmd_steal_aux(dir);
+ }
+ 
++static bool check_explore_discoveries(bool include_nearby)
++{
++	for (int i = 1; i < cave_monster_max(cave); ++i) {
++		const struct monster *mon = cave_monster(cave, i);
++		if (mon->race && monster_is_obvious(mon) &&
++				(monster_is_in_view(mon) || (include_nearby && mon->cdis <= 5)))
++			notice_explore_monster(player, mon);
++	}
++
++	if (!player->upkeep->explore_discovery)
++		return false;
++	disturb(player);
++	return true;
++}
++
+ /**
+  * Move player in the given direction.
+  *
+@@ -1300,26 +1346,54 @@ void move_player(int dir, bool disarm)
  	/* Many things can happen on movement */
  	if (m_idx > 0) {
  		/* Attack monsters */
@@ -476,6 +505,11 @@ index 626df6b..fe2602d 100644
 +	} else if (player->upkeep->exploring && square_isknown(cave, grid) &&
 +			(door || (square_isrubble(player->cave, grid) &&
 +			square_isrubble(cave, grid) && !square_ispassable(cave, grid)))) {
++		if ((!door || square_islockeddoor(cave, grid)) &&
++				check_explore_discoveries(true)) {
++			player->upkeep->energy_use = 0;
++			return;
++		}
 +		player->upkeep->energy_use = z_info->move_energy;
 +		square_memorize(cave, grid);
 +		if (door)
@@ -506,7 +540,7 @@ index 626df6b..fe2602d 100644
  
  		/* Notice unknown obstacles, mention known obstacles */
  		if (!square_isknown(cave, grid)) {
-@@ -1379,7 +1433,9 @@ void move_player(int dir, bool disarm)
+@@ -1379,7 +1453,9 @@ void move_player(int dir, bool disarm)
  		if (player->upkeep->running
  				&& !player->upkeep->running_firststep
  				&& old_dtrap && !new_dtrap) {
@@ -517,7 +551,7 @@ index 626df6b..fe2602d 100644
  			/* No move made so no energy spent. */
  			player->upkeep->energy_use = 0;
  			return;
-@@ -1389,8 +1445,16 @@ void move_player(int dir, bool disarm)
+@@ -1389,8 +1465,16 @@ void move_player(int dir, bool disarm)
  		 * If not confused, allow check before moving into damaging
  		 * terrain.
  		 */
@@ -535,7 +569,7 @@ index 626df6b..fe2602d 100644
  			struct feature *feat = square_feat(cave, grid);
  			int dam_taken = player_check_terrain_damage(player,
  				grid, false);
-@@ -1400,14 +1464,11 @@ void move_player(int dir, bool disarm)
+@@ -1400,14 +1484,11 @@ void move_player(int dir, bool disarm)
  			 * third of hp.
  			 */
  			if (player->upkeep->running && dam_taken) {
@@ -554,7 +588,7 @@ index 626df6b..fe2602d 100644
  			}
  		}
  
-@@ -1658,7 +1719,11 @@ void do_cmd_navigate_down(struct command *cmd)
+@@ -1658,7 +1739,11 @@ void do_cmd_navigate_down(struct command *cmd)
  
  	/* Screen for visible monsters */
  	if (player_has_monster_in_view(player)) {
@@ -566,7 +600,7 @@ index 626df6b..fe2602d 100644
  		return;
  	}
  
-@@ -1704,7 +1769,11 @@ void do_cmd_navigate_up(struct command *cmd)
+@@ -1704,7 +1789,11 @@ void do_cmd_navigate_up(struct command *cmd)
  
  	/* Screen for visible monsters */
  	if (player_has_monster_in_view(player)) {
@@ -578,7 +612,7 @@ index 626df6b..fe2602d 100644
  		return;
  	}
  
-@@ -1724,54 +1793,129 @@ void do_cmd_navigate_up(struct command *cmd)
+@@ -1724,54 +1813,146 @@ void do_cmd_navigate_up(struct command *cmd)
  	msg("No known path to upstairs.");
  }
  
@@ -621,6 +655,7 @@ index 626df6b..fe2602d 100644
 +	struct player_upkeep *upkeep = player->upkeep;
 +	const char *reason = NULL;
 +	char end_message[160];
++	bool needs_rest, webbed;
 +	struct loc next;
 +	int dir;
 +
@@ -642,18 +677,59 @@ index 626df6b..fe2602d 100644
 -	/* cancel if confused */
 -	if (player->timed[TMD_CONFUSED]) {
 -		msg("You cannot explore while confused.");
-+	for (int i = 1; i < cave_monster_max(cave); ++i) {
-+		const struct monster *mon = cave_monster(cave, i);
-+		if (mon->race && monster_is_obvious(mon) && monster_is_in_view(mon))
-+			notice_explore_monster(player, mon);
++	needs_rest = !upkeep->running && !player_is_fully_rested(player);
++	if (check_explore_discoveries(needs_rest))
+ 		return;
+-	}
+ 
++	webbed = square_iswebbed(cave, player->grid);
++	if (player->timed[TMD_CONFUSED])
++		reason = "You cannot explore while confused.";
++	else if (player->timed[TMD_IMAGE])
++		reason = "You cannot explore while hallucinating.";
++	else if (player->timed[TMD_BLIND] || no_light(player))
++		reason = "You cannot see!";
++	else if (player->timed[TMD_POISONED])
++		reason = "You cannot explore while poisoned.";
++	else if (player->timed[TMD_CUT] && !player_has(player, PF_ROCK))
++		reason = "You cannot explore while bleeding.";
++	else if (player->timed[TMD_BLACKBREATH])
++		reason = "You cannot explore while afflicted by the Black Breath.";
++	else if (player->timed[TMD_FOOD] <= PY_FOOD_FAINT)
++		reason = "You are too hungry to explore.";
++	else if (player->word_recall)
++		reason = "Word of Recall is active.";
++	else if (player->deep_descent)
++		reason = "Deep Descent is active.";
++	else if (needs_rest && (square_isdamaging(player->cave, player->grid) ||
++			square_isfall(player->cave, player->grid)))
++		reason = "It is too dangerous to rest here.";
++	else if (needs_rest && !webbed && !player_is_resting(player) &&
++			!explore_pickup_at(player, player->grid)) {
++		if (!explore_direction(player, end_message, sizeof(end_message)))
++			reason = end_message;
++		upkeep->step_count = 0;
 +	}
-+	if (upkeep->explore_discovery) {
-+		disturb(player);
++	if (reason) {
++		disturb_with_message(player, DISTURB_BEFORE_MESSAGE);
++		msg("%s", reason);
++		return;
++	}
+ 
+-	/* If we're in a web, deal with that */
+-	if (square_iswebbed(cave, player->grid)) {
+-		/* Clear the web, finish turn */
++	if (webbed) {
++		disturb_with_message(player, DISTURB_BEFORE_MESSAGE);
+ 		msg("You clear the web.");
+ 		square_destroy_trap(cave, player->grid);
+-		player->upkeep->energy_use = z_info->move_energy;
++		upkeep->energy_use = z_info->move_energy;
  		return;
  	}
  
 +	if (!upkeep->running) {
-+		if (!player_is_fully_rested(player)) {
++		if (needs_rest) {
 +			if (rest_step(REST_COMPLETE))
 +				continue_exploring();
 +			else
@@ -668,31 +744,7 @@ index 626df6b..fe2602d 100644
 +		upkeep->running_firststep = true;
 +		upkeep->update |= PU_TORCH;
 +	}
-+
-+	if (player->timed[TMD_CONFUSED])
-+		reason = "You cannot explore while confused.";
-+	else if (player->timed[TMD_IMAGE])
-+		reason = "You cannot explore while hallucinating.";
-+	else if (player->timed[TMD_BLIND] || no_light(player))
-+		reason = "You cannot see!";
-+	if (reason) {
-+		disturb_with_message(player, DISTURB_BEFORE_MESSAGE);
-+		msg("%s", reason);
-+		return;
-+	}
  
--	/* If we're in a web, deal with that */
- 	if (square_iswebbed(cave, player->grid)) {
--		/* Clear the web, finish turn */
-+		disturb_with_message(player, DISTURB_BEFORE_MESSAGE);
- 		msg("You clear the web.");
- 		square_destroy_trap(cave, player->grid);
--		player->upkeep->energy_use = z_info->move_energy;
-+		upkeep->energy_use = z_info->move_energy;
- 		return;
- 	}
- 
--
 -	/* Screen for visible monsters */
 -	if (player_has_monster_in_view(player)) {
 -		msg("Something is here.");
@@ -734,7 +786,7 @@ index 626df6b..fe2602d 100644
  }
  
  
-@@ -1791,8 +1935,19 @@ void do_cmd_pathfind(struct command *cmd)
+@@ -1791,8 +1972,19 @@ void do_cmd_pathfind(struct command *cmd)
  		return;
  
  	assert(!player->upkeep->steps);
@@ -756,7 +808,7 @@ index 626df6b..fe2602d 100644
  	if (player->upkeep->step_count > 0) {
  		player->upkeep->path_dest = grid;
  		player->upkeep->running_firststep = true;
-@@ -1825,12 +1980,11 @@ void do_cmd_hold(struct command *cmd)
+@@ -1825,12 +2017,11 @@ void do_cmd_hold(struct command *cmd)
  			return;
  		}
  		disturb(player);
@@ -774,7 +826,7 @@ index 626df6b..fe2602d 100644
  
  		/* Turn will be taken exiting the shop */
  		player->upkeep->energy_use = 0;
-@@ -1868,8 +2022,6 @@ void do_cmd_rest(struct command *cmd)
+@@ -1868,8 +2059,6 @@ void do_cmd_rest(struct command *cmd)
  
  	/* Do some upkeep on the first turn of rest */
  	if (!player_is_resting(player)) {
@@ -783,7 +835,7 @@ index 626df6b..fe2602d 100644
  		/* If a number of turns was entered, remember it */
  		if (n > 1)
  			player_set_resting_repeat_count(player, n);
-@@ -1878,17 +2030,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1878,17 +2067,9 @@ void do_cmd_rest(struct command *cmd)
  			n = player_get_resting_repeat_count(player);
  	}
  
@@ -802,7 +854,7 @@ index 626df6b..fe2602d 100644
  	/* Prepare to continue, or cancel and clean up */
  	if (player_resting_count(player) > 0) {
  		cmdq_push(CMD_REST);
-@@ -1909,6 +2053,9 @@ void do_cmd_rest(struct command *cmd)
+@@ -1909,6 +2090,9 @@ void do_cmd_rest(struct command *cmd)
   */
  void do_cmd_sleep(struct command *cmd)
  {
@@ -812,7 +864,7 @@ index 626df6b..fe2602d 100644
  	/* Take a turn */
  	player->upkeep->energy_use = z_info->move_energy;
  }
-@@ -2033,6 +2180,7 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2033,6 +2217,7 @@ void do_cmd_mon_command(struct command *cmd)
  	struct monster_lore *lore = NULL;
  	char m_name[80];
  
@@ -820,7 +872,7 @@ index 626df6b..fe2602d 100644
  	assert(mon);
  	lore = get_lore(mon->race);
  
-@@ -2055,8 +2203,12 @@ void do_cmd_mon_command(struct command *cmd)
+@@ -2055,8 +2240,12 @@ void do_cmd_mon_command(struct command *cmd)
  			int spell_index;
  
  			/* Choose a target monster */
@@ -1176,7 +1228,7 @@ index 33ba820..b4f2cd1 100644
  
  	if (spell_needs_aim(spell_index)) {
 diff --git a/src/cmd-pickup.c b/src/cmd-pickup.c
-index 7ce4121..4f26416 100644
+index 7ce4121..ee4fa65 100644
 --- a/src/cmd-pickup.c
 +++ b/src/cmd-pickup.c
 @@ -38,6 +38,9 @@
@@ -1237,16 +1289,36 @@ index 7ce4121..4f26416 100644
  	/* Pick up floor objects with a menu for multiple objects */
  	energy_cost += player_pickup_item(player, obj, false)
  		* z_info->move_energy / 10;
-@@ -474,7 +480,11 @@ void do_cmd_autopickup(struct command *cmd)
- 		player->upkeep->energy_use = z_info->move_energy;
- 
- 	/* Look at or feel what's left */
+@@ -467,14 +473,24 @@ void do_cmd_pickup(struct command *cmd)
+  */
+ void do_cmd_autopickup(struct command *cmd)
+ {
+-	/* Get the obvious things */
+-	player->upkeep->energy_use = do_autopickup(player)
+-		* z_info->move_energy / 10;
+-	if (player->upkeep->energy_use > z_info->move_energy)
+-		player->upkeep->energy_use = z_info->move_energy;
+-
+-	/* Look at or feel what's left */
 -	event_signal(EVENT_SEEFLOOR);
-+	if (!player->upkeep->explore_discovery)
-+		event_signal(EVENT_SEEFLOOR);
++	if (player->upkeep->exploring && square_object(cave, player->grid) &&
++			player_has_monster_in_view(player)) {
++		player_pickup_gold(player);
++		player->upkeep->energy_use = 0;
++	} else {
++		/* Get the obvious things */
++		player->upkeep->energy_use = do_autopickup(player)
++			* z_info->move_energy / 10;
++		if (player->upkeep->energy_use > z_info->move_energy)
++			player->upkeep->energy_use = z_info->move_energy;
 +
-+	if (player->upkeep->exploring && player->upkeep->energy_use > 0)
-+		player->upkeep->explore_short_delay = true;
++		/* Look at or feel what's left */
++		if (!player->upkeep->explore_discovery)
++			event_signal(EVENT_SEEFLOOR);
++
++		if (player->upkeep->exploring && player->upkeep->energy_use > 0)
++			player->upkeep->explore_short_delay = true;
++	}
  
  	/* Redraw the object list using the upkeep flag so that the update can be
  	 * somewhat coalesced. Use event_signal(EVENT_ITEMLIST to force update. */
