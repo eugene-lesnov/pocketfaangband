@@ -2344,7 +2344,9 @@ function renderJournalPreview(panel, entries, { reason, prompt = "", history = f
 
     const warning = entries.findLast(entry => entry.warning);
     const notice = !history && main.classList.contains("in-world") && Boolean(warning || reason || entries.at(-1)?.notice);
+    const showStop = notice && !!reason;
     panel.classList.toggle("notice", notice);
+    panel.classList.toggle("explore-stop", showStop);
     latestMessage.classList.remove("paired-preview");
     if (prompt || !entries.length) {
         showEarlierMessages(0);
@@ -2353,9 +2355,12 @@ function renderJournalPreview(panel, entries, { reason, prompt = "", history = f
         return;
     }
     const lines = Number(getComputedStyle(panel).getPropertyValue("--journal-lines"));
-    let hidden = Math.max(0, entries.length - (notice && !reason && !warning ? 1 : lines));
-    const preview = entries.slice(hidden);
-    let pinned = warning || reason || (!notice && (entries.findLast(entry => entry.recovery) ||
+    const incomingHit = reason && entries.findLast(entry => entry.incomingHit);
+    const preview = showStop && entries.length > lines ?
+        entries.filter(entry => entry === reason || entry === warning || entry === incomingHit || entry === entries.at(-1)) :
+        entries.slice(notice && !reason && !warning ? -1 : -lines);
+    let hidden = entries.length - preview.length;
+    let pinned = warning || incomingHit || reason || (!notice && (entries.findLast(entry => entry.recovery) ||
         entries.findLast(entry => entry.attack)));
     if (pinned && !preview.includes(pinned)) {
         if (!warning && !reason && preview[0].incomingHit) pinned = preview[0];
@@ -2369,7 +2374,7 @@ function renderJournalPreview(panel, entries, { reason, prompt = "", history = f
     latestMessage.classList.toggle("paired-preview", !!pinned && !reason && preview.length > 1);
     const pinnedRow = pinned && latestMessage.children[preview.indexOf(pinned)];
     showEarlierMessages(hidden);
-    while (latestMessage.childElementCount > 1 &&
+    while (!showStop && latestMessage.childElementCount > 1 &&
         latestMessage.lastElementChild.getBoundingClientRect().bottom > latestMessage.getBoundingClientRect().bottom) {
         const first = latestMessage.firstElementChild;
         const overflow = first === pinnedRow ? first.nextElementSibling : first;
@@ -3083,7 +3088,8 @@ function handleWorkerMessage({ data }) {
             } else allUseItems = undefined;
             const restoreSaveFocus = deletingSave && data.mode === "save-slots";
             const playFocus = pendingPlayFocus();
-            if (data.mode === "command" && data.world?.mapStatus?.discoveries?.cells.size) {
+            if (data.mode === "command" && !data.context.exploreStop?.message &&
+                data.world?.mapStatus?.discoveries?.cells.size) {
                 data.context.exploreStop = undefined;
             }
             clearPendingInput();
@@ -3518,7 +3524,10 @@ function sendInput(input) {
         !!context.mapCell?.actions?.some(action => action.code === input.code && action.exitRoute));
     routeMenuTrigger = playerActionsTrigger = undefined;
     discoveryArrow.hidden = true;
-    if (exploring) exploreCamera.reset();
+    if (exploring) {
+        exploreCamera.reset();
+        if (lastJournal?.exploreStop) lastJournal = undefined;
+    }
     if (input.type === "walk-to" && context.list) {
         mode = "command";
         context = { worldView: true };
