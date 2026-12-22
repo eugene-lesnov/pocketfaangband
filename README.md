@@ -6,7 +6,7 @@ The game runs in your browser. Play in portrait with touch controls and choose b
 
 <p>
   <a href="screenshots/hello.png"><img src="screenshots/hello.png" width="280" alt="Welcome screen in the dark Atlas theme. Morgoth’s crown and two glowing Silmarils rise above the three peaks of Thangorodrim, with the gates of Angband below."></a>
-  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Golluth, a level 50 Dwarf Mage, fights Glaurung, Father of the Dragons, in Nargothrond 55. A diagonal splits the ASCII map and Swipe controls between the dark and light Atlas themes."></a>
+  <a href="screenshots/ascii.png"><img src="screenshots/ascii.png" width="280" alt="Goth, a level 50 High-Elf Mage with all 30 spells learned, faces Sauron as he changes into Wolf-Sauron in Tol-In-Gaurhoth 85. The ASCII map and Swipe controls are split diagonally between the dark and light Atlas themes."></a>
 </p>
 
 ## Play on GitHub Pages
