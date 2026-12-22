@@ -1903,6 +1903,8 @@ static void publish_monster_health(void)
     set_world_monster_health(mon->race->name, segments, color);
 }
 
+static struct loc last_world_grid;
+
 static void publish_world(bool commands)
 {
     const term *map = angband_term[WEB_MAP_TERM];
@@ -1941,6 +1943,7 @@ static void publish_world(bool commands)
     }
     web_text_color(hp_color, sizeof(hp_color), hp_attr);
     web_text_color(sp_color, sizeof(sp_color), player_sp_attr(player));
+    last_world_grid = player->grid;
     send_world(player->place, level_name(&world->levels[player->place]), player->chp, player->mhp, hp_color,
         player->csp, player->msp, sp_color, player->known_state.ac + player->known_state.to_a,
         player->lev, hp_attr == COLOUR_RED, magic, speed, speed_color,
@@ -2745,6 +2748,21 @@ EM_JS(void, publish_command_state, (const char *text), {
     Module['setCommandState'](UTF8ToString(text).trim());
 });
 
+static const char *web_command_state(void)
+{
+    const struct player_upkeep *upkeep = player->upkeep;
+    if (upkeep->exploring && upkeep->explore_short_delay && upkeep->steps && upkeep->step_count > 0) {
+        int dir = upkeep->steps[upkeep->step_count - 1];
+        struct loc grid = loc_sum(player->grid, ddgrid[dir]);
+        int attempts = square(player->cave, grid)->explore_attempts;
+        if (attempts && square_iscloseddoor(player->cave, grid))
+            return format("Picking the lock (%d)", attempts);
+        if (attempts && square_isrubble(player->cave, grid))
+            return format("Digging through rubble (%d)", attempts);
+    }
+    return command_state_text();
+}
+
 void web_poll_interrupt(void)
 {
     bool exploring = player->upkeep->exploring;
@@ -2773,8 +2791,9 @@ void web_poll_interrupt(void)
     }
     if (delay) {
         last_interrupt_poll = now;
-        if (explore_rest_finished) publish_world(false);
-        publish_command_state(explore_rest_finished ? "" : command_state_text());
+        if (explore_rest_finished || (exploring && !loc_eq(player->grid, last_world_grid)))
+            publish_world(false);
+        publish_command_state(explore_rest_finished ? "" : web_command_state());
         emscripten_sleep(delay);
     }
     if (take_interrupt(player->upkeep->exploring)) {
