@@ -15,11 +15,58 @@
 </head>
 <body class="game-app">
     <main class="starting">
+        <div id="menu-backdrop" aria-hidden="true" hidden></div>
         <div id="launch" class="status">
+            <strong>PocketFAangband</strong>
             <p id="status" role="status">Preparing FAangband…</p>
             <progress id="download-progress" max="100" aria-label="Game download progress" hidden></progress>
             <button id="retry" type="button" hidden>Try again</button>
         </div>
+        <section id="hud" aria-label="Character status" hidden>
+            <div id="vitals" role="group">
+                <span id="hud-vitals" class="vital-values">
+                    <span id="hp">
+                        <span class="vital-value"><span>HP</span><span id="hp-value"><span></span> / <span></span></span><span id="hp-damage" hidden></span></span>
+                        <span class="vital-meter" aria-hidden="true"></span>
+                    </span>
+                    <span id="sp" hidden>
+                        <span class="vital-value"><span>SP</span><span id="sp-value"><span></span> / <span></span></span></span>
+                        <span class="vital-meter" aria-hidden="true"></span>
+                    </span>
+                    <span class="vital-stats">
+                        <span class="vital-stat">AC<strong id="ac-value"></strong></span>
+                        <span class="vital-stat">Level<strong id="hud-character-level"></strong></span>
+                    </span>
+                </span>
+            </div>
+            <div id="hud-status" role="group" aria-label="Effects">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12h5l3-8 4 16 3-8h5"/>
+                </svg>
+                <span id="hud-effects"></span><span id="hud-more"></span>
+            </div>
+            <span id="hud-level">
+                <button id="open-region" type="button" aria-controls="regional-map" disabled>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/>
+                        <circle cx="12" cy="10" r="2.5"/>
+                    </svg>
+                    <span id="current-place"></span>
+                </button>
+                <span class="hud-surroundings">
+                    <span id="hud-cell"></span>
+                    <span class="hud-readings">
+                        <span id="level-feeling" role="img" hidden>LF: <span id="feeling-danger"></span>–<span id="feeling-treasure"></span></span>
+                        <span id="speed" hidden></span>
+                        <span id="hud-clock" hidden></span>
+                        <span id="hud-cell-light"></span>
+                    </span>
+                </span>
+            </span>
+        </section>
+
         <section class="view" aria-labelledby="view-title">
             <div id="map-tabs" role="tablist" aria-label="Map" hidden>
                 <button id="level-tab" type="button" role="tab" aria-controls="terminal-screen" aria-selected="true">Full map</button>
@@ -36,9 +83,10 @@
                         <path d="m6 6 12 12M18 6 6 18"/>
                     </svg>
                 </button>
-                <input id="knowledge-search" type="text" role="searchbox" inputmode="search" enterkeyhint="done"
+                <input id="knowledge-search" type="search" inputmode="search" enterkeyhint="done"
                     aria-label="Search Knowledge" placeholder="Search Knowledge" autocomplete="off"
                     autocapitalize="off" spellcheck="false" hidden>
+                <button id="knowledge-clear" type="button" aria-controls="knowledge-search" hidden>Clear</button>
                 <div id="zoom" role="group" aria-label="Zoom" hidden>
                     <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
                     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
@@ -65,9 +113,26 @@
                         </svg>
                     </button>
                 </div>
+                <button id="open-map-lists" type="button" aria-label="Visible lists" title="Visible lists"
+                    aria-controls="map-lists" aria-expanded="false" disabled hidden>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+                        <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </button>
                 <button id="map-keyboard-toggle" type="button" aria-controls="keyboard" aria-expanded="false"
                     aria-label="Show keyboard" disabled hidden></button>
+                <button id="open-menu" type="button" aria-label="Menu" aria-controls="actions-screen" disabled hidden>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                        <path d="M3 5h18M3 12h18M3 19h18"/>
+                    </svg>
+                </button>
             </div>
+            <fieldset id="map-lists" aria-label="Visible lists" disabled hidden>
+                <div id="map-list-actions"></div>
+            </fieldset>
             <div id="terminal-screen" class="screen" role="region" aria-label="Full map" tabindex="0" hidden>
                 <div class="map-grid">
                     <div id="level-surface" class="map-surface">
@@ -127,9 +192,20 @@ __/######/==\######\__
                 </div>
             </div>
             <div id="map-swipe" role="status" aria-live="polite" hidden>
-                <div id="map-swipe-direction" aria-hidden="true" hidden></div>
-                <div id="map-swipe-origin" aria-hidden="true"></div>
-                <div id="map-swipe-ray" aria-hidden="true" hidden></div>
+                <div id="map-swipe-origin" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 10h14m-5-5 5 5-5 5"/>
+                        <path class="run-chevron" d="m6 5 5 5-5 5"/>
+                    </svg>
+                </div>
+                <div id="map-swipe-ray" aria-hidden="true" hidden>
+                    <svg width="100%" height="16" fill="none" stroke="currentColor"
+                         stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <line x2="100%" y1="8" y2="8" transform="translate(-2 0)"/>
+                        <path d="M-17 2l6 6-6 6M-8 2l6 6-6 6"/>
+                    </svg>
+                </div>
                 <span id="map-swipe-label"></span>
             </div>
             <button id="discovery-arrow" type="button" aria-label="Show Explore discovery" aria-controls="map-screen" hidden>
@@ -140,41 +216,6 @@ __/######/==\######\__
                     </svg>
                 </span>
             </button>
-            <button id="open-map-lists" type="button" aria-label="Visible lists" title="Visible lists"
-                aria-controls="map-lists" aria-expanded="false" disabled hidden>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                </svg>
-            </button>
-            <fieldset id="map-lists" aria-label="Visible lists" disabled hidden>
-                <div id="map-info-actions">
-                    <button id="info-character" type="button" aria-controls="character-screen">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
-                        </svg>
-                        <span>Character</span>
-                    </button>
-                    <button id="info-effects" type="button" aria-controls="character-screen">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M2 12h5l3-8 4 16 3-8h5"/>
-                        </svg>
-                        <span>Effects</span><span id="info-effects-count"></span>
-                    </button>
-                    <button id="info-messages" type="button" aria-haspopup="dialog" aria-controls="message-dialog">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v5l3 2"/>
-                        </svg>
-                        <span>Message recall</span>
-                    </button>
-                </div>
-                <div id="map-list-actions"></div>
-            </fieldset>
-            <button id="open-menu" type="button" aria-label="Menu" aria-controls="actions-screen" disabled hidden>☰</button>
             <div id="target-screen" class="screen" role="region" aria-label="Targeting map" tabindex="0" hidden>
                 <div class="map-grid">
                     <pre id="target" aria-hidden="true"></pre>
@@ -184,6 +225,22 @@ __/######/==\######\__
             <div id="monster-health" role="img" hidden>
                 <span id="monster-name"></span>
                 <span id="monster-health-bar" aria-hidden="true"></span>
+            </div>
+            <div id="actions-screen" role="group" class="menu-screen menu-rows" aria-labelledby="view-title" tabindex="-1" inert hidden>
+                <div id="map-info-actions">
+                    <button id="info-character" type="button" aria-controls="character-screen">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+                        </svg>
+                        Character
+                    </button>
+                    <button id="info-messages" type="button" aria-haspopup="dialog" aria-controls="message-dialog">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v5l3 2"/>
+                        </svg>
+                        Message recall
+                    </button>
+                </div>
             </div>
             <div id="menu-screen" class="menu-screen" hidden>
                 <p id="delete-save-error" role="alert"></p>
@@ -377,75 +434,38 @@ __/######/==\######\__
                 <a id="download-result" download target="_blank" rel="noopener" hidden>Download file</a>
             </section>
             <p id="input-prompt" role="status" hidden></p>
-            <div id="message-row" hidden>
+            <div id="map-overlay">
+                <p id="save-status" class="status" role="status" hidden></p>
                 <p id="command-prompt" hidden></p>
-                <span id="journal" hidden>
-                    <span class="journal-preview">
-                        <span id="earlier-messages" class="earlier-messages" hidden></span>
-                        <span id="latest-message" class="latest-message"></span>
+                <div id="message-row" hidden>
+                    <span id="journal" hidden>
+                        <span class="journal-preview">
+                            <span id="earlier-messages" class="earlier-messages" hidden></span>
+                            <span id="latest-message" class="latest-message"></span>
+                        </span>
                     </span>
-                </span>
-                <button id="message-recall" type="button" aria-label="Message recall" title="Message recall"
-                    aria-describedby="earlier-messages latest-message" aria-haspopup="dialog" aria-controls="message-dialog">
-                    <svg class="info-action-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 5h16M4 10h9M4 15h5"/>
-                        <circle cx="17" cy="16" r="5"/>
-                        <path d="M17 13v3l2 1"/>
-                    </svg>
-                </button>
+                    <button id="message-recall" type="button" aria-label="Message recall" title="Message recall"
+                        aria-describedby="earlier-messages latest-message" aria-haspopup="dialog" aria-controls="message-dialog">
+                        <svg class="info-action-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 5h16M4 10h9M4 15h5"/>
+                            <circle cx="17" cy="16" r="5"/>
+                            <path d="M17 13v3l2 1"/>
+                        </svg>
+                    </button>
+                </div>
+                <div id="message-pause" hidden>
+                    <button id="paused-recall" type="button" aria-label="Message recall" title="Message recall"
+                        aria-describedby="paused-message" aria-haspopup="dialog" aria-controls="message-dialog" hidden>
+                        <span id="paused-message" class="journal-preview" role="status">
+                            <span class="earlier-messages" hidden></span>
+                            <span class="latest-message"></span>
+                        </span>
+                    </button>
+                    <p id="paused-text" role="status" hidden></p>
+                    <button id="continue-message" class="confirm-action" type="button" aria-describedby="paused-message">Continue</button>
+                </div>
             </div>
-            <p id="save-status" class="status" role="status" hidden></p>
-            <div id="message-pause" hidden>
-                <button id="paused-recall" type="button" aria-label="Message recall" title="Message recall"
-                    aria-describedby="paused-message" aria-haspopup="dialog" aria-controls="message-dialog" hidden>
-                    <span id="paused-message" class="journal-preview" role="status">
-                        <span class="earlier-messages" hidden></span>
-                        <span class="latest-message"></span>
-                    </span>
-                </button>
-                <p id="paused-text" role="status" hidden></p>
-                <button id="continue-message" class="confirm-action" type="button" aria-describedby="paused-message">Continue</button>
-            </div>
-        </section>
-
-        <section id="hud" aria-label="Character status" hidden>
-            <button id="vitals" type="button" aria-controls="character-screen">
-                <span id="hud-vitals" class="vital-values">
-                    <span id="hp">
-                        <span class="vital-value"><span>HP</span><span id="hp-value"><span></span> / <span></span></span><span id="hp-damage" hidden></span></span>
-                        <span class="vital-meter" aria-hidden="true"></span>
-                    </span>
-                    <span id="sp" hidden>
-                        <span class="vital-value"><span>SP</span><span id="sp-value"><span></span> / <span></span></span></span>
-                        <span class="vital-meter" aria-hidden="true"></span>
-                    </span>
-                    <span class="vital-stat">AC<strong id="ac-value"></strong></span>
-                    <span class="vital-stat">Level<strong id="hud-character-level"></strong></span>
-                </span>
-            </button>
-            <button id="hud-status" type="button" aria-controls="character-screen">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 12h5l3-8 4 16 3-8h5"/>
-                </svg>
-                <span id="hud-effects"></span><span id="hud-more"></span>
-            </button>
-            <span id="hud-level">
-                <button id="open-region" type="button" aria-controls="regional-map" disabled>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/>
-                        <circle cx="12" cy="10" r="2.5"/>
-                    </svg>
-                    <span id="current-place"></span>
-                </button>
-                <span id="hud-cell"></span>
-                <span id="level-feeling" role="img" hidden>LF: <span id="feeling-danger"></span>–<span id="feeling-treasure"></span></span>
-                <span id="speed" hidden></span>
-                <span id="hud-clock" hidden></span>
-                <span id="hud-cell-light"></span>
-            </span>
         </section>
 
         <div class="controls">
@@ -465,7 +485,6 @@ __/######/==\######\__
                 </header>
                 <p id="picker-prompt" class="menu-description" hidden></p>
                 <p id="picker-warning" class="command-warning" role="status" hidden></p>
-                <fieldset id="actions-screen" class="menu-screen menu-rows" disabled hidden></fieldset>
                 <div id="picker-list" class="menu-screen" hidden>
                     <div id="stat-method-character" hidden></div>
                 </div>
@@ -477,7 +496,7 @@ __/######/==\######\__
                     <div class="detail-text"></div>
                 </details>
                 <p id="trade-quantity-label" hidden></p>
-                <p id="edit-value" aria-label="Current value" hidden></p>
+                <output id="edit-value" aria-atomic="true" hidden></output>
                 <p id="trade-summary" aria-live="polite" hidden></p>
             </section>
             <fieldset id="menu-actions" aria-label="Menu actions" disabled hidden></fieldset>
@@ -488,64 +507,82 @@ __/######/==\######\__
             <fieldset id="keyboard" class="key-panel" aria-label="FAangband on-screen keyboard" disabled hidden></fieldset>
             <fieldset id="target-controls" aria-label="Targeting" disabled hidden>
                 <div id="target-info">
-                    <div id="target-caption">
-                        <div id="target-heading"><span id="target-title"></span><span id="target-prepared"></span></div>
-                        <p id="target-description" role="status"></p>
-                    </div>
+                    <div id="target-heading"><span id="target-title"></span><span id="target-prepared"></span></div>
+                    <p id="target-description" role="status"></p>
+                </div>
+                <div id="target-pad">
                     <div id="target-navigation">
-                        <button id="look-center" type="button" aria-label="Center on player" hidden>
-                            <span>
-                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-                                    <circle cx="12" cy="12" r="7"/>
-                                    <path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
-                                    <circle cx="12" cy="12" r="2" fill="currentColor"/>
-                                </svg>
-                                Center
-                            </span>
-                        </button>
                         <button id="previous-target" type="button" data-key="-" aria-label="Previous target">‹</button>
                         <button id="next-target" type="button" data-key="+" aria-label="Next target">›</button>
+                        <button id="target-inspect" type="button" data-key="r" hidden>Details</button>
+                        <button id="aim-mode" type="button" data-key="d" hidden>Direction</button>
+                        <button id="target-mode" type="button" data-key="o" hidden>Location</button>
                     </div>
+                    <fieldset id="direction-pad" class="direction-pad" aria-label="Direction pad" disabled hidden>
+                        <button type="button" data-key="7" aria-label="Up left">↖</button>
+                        <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+                        <button type="button" data-key="9" aria-label="Up right">↗</button>
+                        <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+                        <button id="direction-center" type="button" data-key="5" aria-label="Center">
+                            <span id="center-dot" aria-hidden="true"></span>
+                            <small id="center-caption" hidden>Here</small>
+                        </button>
+                        <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+                        <button type="button" data-key="1" aria-label="Down left">↙</button>
+                        <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+                        <button type="button" data-key="3" aria-label="Down right">↘</button>
+                    </fieldset>
                 </div>
-                <div id="target-pad"></div>
                 <div id="target-footer">
                     <button id="cancel-target" type="button">Cancel</button>
                     <button id="target-here" type="button" data-key="5" hidden>Here</button>
-                    <button id="target-inspect" type="button" data-key="r" hidden>Details</button>
-                    <button id="confirm-target" class="confirm-action" type="button" disabled>Select target</button>
+                    <button id="nearest" type="button" data-key="'" hidden>Nearest</button>
+                    <button id="confirm-target" class="confirm-action" type="button" data-key="5" disabled>Select target</button>
+                    <button id="look-center" type="button" aria-label="Center on player" hidden>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="7"/>
+                            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+                            <circle cx="12" cy="12" r="2" fill="currentColor"/>
+                        </svg>
+                        <span>Center</span>
+                    </button>
+                    <button id="look-walk-to" class="confirm-action" type="button" data-input="walk-to" data-value="0" disabled hidden>Walk to</button>
                 </div>
             </fieldset>
+            <div id="shortcut-backdrop" aria-hidden="true" hidden></div>
+            <section id="shortcut-sheet" aria-label="Shortcuts" hidden>
+                <h2 id="shortcut-title" hidden></h2>
+                <div id="shortcut-feedback" role="status" hidden></div>
+                <fieldset id="shortcut-actions" hidden>
+                    <button type="button" id="add-shortcut">+ Add shortcut</button>
+                </fieldset>
+            </section>
             <div class="game-controls-row">
                 <fieldset id="map-cell-actions" aria-label="Cell actions" disabled hidden>
-                    <p id="map-action-description" role="status" hidden></p>
-                    <div id="map-action-buttons"></div>
-                    <p id="map-action-direction" role="status" hidden></p>
-                    <div id="map-action-footer">
-                        <button id="close-map-cell-actions" type="button">Back</button>
+                    <div class="map-actions-panel">
+                        <p id="map-action-description" role="status" hidden></p>
+                        <div id="map-action-buttons"></div>
+                        <div id="map-action-footer">
+                            <button id="close-map-cell-actions" type="button">Back</button>
+                        </div>
                     </div>
                 </fieldset>
                 <div class="game-controls-buttons">
-                    <fieldset id="pad-target-controls" aria-label="Target selection" disabled hidden>
-                        <button id="range-inspect" type="button" data-key="r">Details</button>
-                        <button id="previous-aim-target" type="button" data-key="-" aria-label="Previous target" aria-keyshortcuts="-">‹ Target</button>
-                        <button id="next-aim-target" type="button" data-key="+" aria-label="Next target" aria-keyshortcuts="Plus">Target ›</button>
-                    </fieldset>
                     <fieldset id="play-keys" aria-label="Game controls" disabled hidden>
+                        <fieldset id="pinned-shortcuts" aria-label="Pinned shortcuts" disabled hidden></fieldset>
                         <fieldset id="quick-actions" aria-label="Quick actions" disabled hidden>
                             <button id="use-action" type="button" data-key="U" aria-label="Use an item">Use</button>
-                            <button id="pack-action" type="button" data-key="i" aria-keyshortcuts="i" aria-label="Display inventory listing">Pack</button>
+                            <button id="pack-action" type="button" data-key="i" aria-keyshortcuts="i" aria-label="Display inventory listing">Inventory</button>
+                            <button id="look-action" type="button" data-key="l" aria-label="Look around">Look</button>
+                            <button id="stand-still-action" type="button" data-input="quick-action" data-value="53">Stand still</button>
                         </fieldset>
                         <fieldset id="monster-commands" aria-label="Command monster" disabled hidden></fieldset>
-                        <div id="movement-mode" role="group" aria-label="Movement mode">
-                            <button id="walk-mode" type="button" aria-pressed="true">Walk</button>
-                            <button id="run-mode" type="button" aria-pressed="false">Run</button>
-                        </div>
+                        <button id="open-shortcuts" type="button" aria-controls="shortcut-sheet" aria-expanded="false">Shortcuts</button>
                     </fieldset>
                     <fieldset id="keyboard-utilities" aria-label="Keyboard controls" disabled hidden></fieldset>
                     <fieldset id="terminal-keys" aria-label="FAangband controls" disabled>
                         <button id="cancel-key" type="button" data-key="Escape">Back</button>
-                        <button id="look-inspect" type="button" data-key="r" hidden>Details</button>
                         <button id="keyboard-toggle" type="button" aria-controls="keyboard" aria-expanded="false" aria-label="Show keyboard">
                             <svg class="keyboard-icon" width="24" height="18" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
                                 <rect x="1" y="2" width="22" height="14" rx="2"/>
@@ -556,46 +593,19 @@ __/######/==\######\__
                         <button id="birth-start-over" type="button" data-key="s" hidden>Start over</button>
                         <button id="birth-reroll" type="button" data-key="r" hidden>Reroll</button>
                         <button id="confirm-key" type="button" data-key="Enter">Continue</button>
+                        <button id="shortcut-details" type="button" aria-controls="actions-screen" hidden>Details</button>
+                        <button id="pin-shortcut" type="button" hidden>Add &amp; pin</button>
+                        <button id="assign-shortcut" type="button" class="confirm-action" hidden>Add</button>
                         <button id="character-dump" type="button" data-key="f" hidden>Character dump</button>
                     </fieldset>
                 </div>
-                <fieldset id="direction-pad" class="direction-pad" aria-label="Direction pad" disabled hidden>
-                    <button type="button" data-key="7" aria-label="Up left">↖</button>
-                    <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
-                    <button type="button" data-key="9" aria-label="Up right">↗</button>
-                    <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
-                    <button id="direction-center" type="button" data-key="5" aria-label="Stand still">
-                        <span id="center-dot" aria-hidden="true"></span>
-                        <small id="center-caption" hidden>Here</small>
-                    </button>
-                    <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
-                    <button type="button" data-key="1" aria-label="Down left">↙</button>
-                    <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
-                    <button type="button" data-key="3" aria-label="Down right">↘</button>
-                </fieldset>
                 <div id="pad-actions" role="group" aria-label="Game actions">
-                    <button id="select-target" class="confirm-action" type="button" data-key="5" disabled hidden>Select target</button>
-                    <button id="nearest" type="button" data-key="'" hidden>Nearest</button>
-                    <button id="target-mode" type="button" data-key="o" hidden>Location</button>
-                    <button id="range-cancel" type="button" data-key="Escape" hidden>Cancel</button>
                     <button id="hero-actions" type="button" aria-label="Actions" title="Actions" aria-controls="map-cell-actions" aria-expanded="false" hidden>
-                        <span>
-                            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M3 8.5V3h5.5M21 15.5V21h-5.5" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
-                                <path d="M14.7 1.4 3.6 13.6q-.6.7.3.7h6.3L8.7 22q-.2.9.5.2L20.5 9.9q.6-.7-.3-.7h-6.4l1.5-7.5q.2-.9-.6-.3Z" fill="currentColor" transform="translate(12 12) scale(.81) translate(-12 -12)"/>
-                            </svg>
-                            Actions
-                        </span>
+                        <span>Actions</span>
                     </button>
-                    <button id="look-action" type="button" data-key="l" aria-label="Look around" hidden>Look</button>
-                    <button id="stand-still-action" type="button" data-input="quick-action" data-value="53" hidden>Stand still</button>
-                    <fieldset id="explore-controls" aria-label="Exploration" disabled hidden>
-                        <button id="explore-action" type="button" data-key="p" aria-label="Start exploring"
-                            aria-controls="map-cell-actions" aria-expanded="false"
-                            title="Hold or press Arrow Up to choose a staircase or path.">Explore</button>
-                        <button id="route-menu-toggle" type="button" aria-label="Choose a staircase or path"
-                            aria-controls="map-cell-actions" aria-expanded="false"></button>
-                    </fieldset>
+                    <button id="explore-action" type="button" data-key="p" aria-label="Start exploring" disabled hidden>
+                        <span>Explore</span>
+                    </button>
                     <button id="stop-action" type="button" hidden>Stop</button>
                     <button id="repeat-action" type="button" data-key="n" aria-label="Repeat previous command" hidden>Repeat</button>
                 </div>
@@ -629,7 +639,7 @@ __/######/==\######\__
         <form method="dialog">
             <h2 id="delete-save-title">Delete save?</h2>
             <p id="delete-save-label"></p>
-            <p id="delete-save-warning">This permanently deletes the save.</p>
+            <p id="delete-save-warning">This permanently deletes this character’s save from this device.</p>
             <div class="key-row">
                 <button type="submit" autofocus>Cancel</button>
                 <button id="confirm-delete-save" class="danger-action" type="submit">Delete save</button>
@@ -642,13 +652,19 @@ __/######/==\######\__
             <h2 id="import-save-title">Import save</h2>
             <p class="save-transfer-description">Continue a game from PocketFAangband or FAangband 2.0.1. The character will be added to a new slot. Angband saves are not compatible.</p>
             <p class="save-transfer-description">Player ghost files are not transferred. A saved player ghost may differ on another device.</p>
-            <button id="choose-import-save" type="button" aria-describedby="import-save-filename">Choose save file</button>
+            <button id="choose-import-save" type="button" aria-describedby="import-save-filename">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 19V5h7l2 2h8v4M2 19l3-8h17l-3 8Z"/>
+                </svg>
+                Choose save file
+            </button>
             <input id="import-save-file" type="file" aria-label="Save file" hidden required>
             <p id="import-save-filename" dir="auto" aria-live="polite"></p>
             <p id="import-save-status" role="status" aria-live="polite"></p>
             <div class="key-row">
                 <button id="cancel-import-save" type="button">Back</button>
-                <button id="confirm-import-save" class="confirm-action" type="submit">Import</button>
+                <button id="confirm-import-save" class="confirm-action" type="submit">Import to new slot</button>
             </div>
         </form>
     </dialog>
@@ -656,6 +672,7 @@ __/######/==\######\__
         <h2 id="export-save-title">Export save</h2>
         <p class="save-transfer-description">Use this save in PocketFAangband on another device or in FAangband 2.0.1.</p>
         <p class="save-transfer-description">Player ghost files are not included. A saved player ghost may differ on another device.</p>
+        <p id="export-save-character"></p>
         <p id="export-save-filename" dir="auto"></p>
         <p id="export-save-status" role="status" aria-live="polite">Preparing files…</p>
         <form method="dialog" class="key-row">
@@ -668,8 +685,52 @@ __/######/==\######\__
         <fieldset class="menu-sections" aria-label="Item lists" hidden></fieldset>
         <div class="menu-items">
             <fieldset class="menu-rows" aria-label="Choices" tabindex="-1"></fieldset>
-            <p class="menu-empty" hidden>No items.</p>
+            <p class="menu-empty" tabindex="-1" hidden>No items.</p>
         </div>
+    </template>
+    <template id="menu-icons">
+        <svg data-icon="pin" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 3h8l-1 7 4 4v1H5v-1l4-4zM12 15v7"/>
+        </svg>
+        <svg data-icon="trash" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+        </svg>
+        <svg data-icon="up" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 21V3m-7 7 7-7 7 7"/>
+        </svg>
+        <svg data-icon="down" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v18m-7-7 7 7 7-7"/>
+        </svg>
+        <svg data-icon="commands" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13"/>
+        </svg>
+        <svg data-icon="save" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 3h14l4 4v14H3zM7 3v6h9V3M7 21v-8h10v8"/>
+        </svg>
+        <svg data-icon="quit" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 3H4v18h6M9 12h12m-5-5 5 5-5 5"/>
+        </svg>
+        <svg data-icon="retire" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 22V3m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>
+        </svg>
+        <svg data-icon="shortcuts" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2 4 14h7l-1 8 10-12h-7Z"/>
+        </svg>
+        <svg data-icon="controls" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 6h8c3 0 4 2 5 6l1 5a2.5 2.5 0 0 1-4.3 2L15 16H9l-2.7 3A2.5 2.5 0 0 1 2 17l1-5c1-4 2-6 5-6Z"/>
+            <path d="M5.5 11h5M8 8.5v5M15 12h.2M18 10h.2"/>
+        </svg>
+        <svg data-icon="tiles" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+        </svg>
+        <svg data-icon="moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+        </svg>
+        <svg data-icon="sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.5"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+        </svg>
     </template>
     <template id="delete-save-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
