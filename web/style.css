@@ -918,12 +918,8 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
 .splash-content > * { flex: none; }
 .splash-art {
     margin: auto 0 0;
-    width: min(80cqi, 32dvh, 20rem);
+    width: min(100%, 42dvh, 23.25rem);
     height: auto;
-}
-:root[data-theme="light"] .splash-art use:last-child {
-    stroke: var(--text);
-    stroke-width: 2;
 }
 .white-glyph { color: var(--white-symbol); }
 .floor-glyph { color: var(--floor); }
@@ -961,7 +957,7 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
 @media (max-height: 680px) {
     #splash-screen, .splash-content { gap: 0.5rem; }
     #splash-screen { padding: 0.625rem; }
-    .splash-art { width: min(72cqi, 28dvh); }
+    .splash-art { width: min(100%, 32dvh); }
     #update-status:empty { display: none; }
     #splash-screen h3 { font-size: 1.5rem; }
     #splash-screen blockquote { font-size: 0.9375rem; line-height: 1.4; }

@@ -12,6 +12,7 @@
     <script src="theme.js"></script>
     <link rel="stylesheet" href="style.css">
     <script type="module" src="terminal.js"></script>
+    <script type="module" src="splash.js"></script>
 </head>
 <body class="game-app">
     <main class="starting">
@@ -145,21 +146,8 @@
             </div>
             <section id="splash-screen" class="menu-screen" aria-labelledby="view-title" hidden>
                 <div class="splash-content">
-                    <svg class="splash-art" viewBox="0 0 80 76" role="img" aria-label="An adventurer with a sword and shield before the gates of Angband beneath Thangorodrim." shape-rendering="crispEdges">
-                        <defs><g id="summit">
-                            <path fill="#142941" d="M0 0h2v3h2v3h2v3h2v3h2v3h2v3h2v3h2v3h2v3h2v3h2v3h2v3h-48v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2V9h2V6h2V3h2V0z"/>
-                            <path fill="#426487" d="M0 1h1v3h2v3h2v3h2v3h2v3h2v3h2v3h-3v-3H8v-3H6v-3H4v-3H2V7H0zM2 14h2v3h2v3h2v3h2v3h2v3h2v3h2v3h-5v-3H9v-3H7v-3H5v-3H3v-3H2zM0 1v13h-2v4h-2v3h-2v3h-2v3h-2v3h-2v3h-2v2h-9v-1h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2V7h2V4h2V1z"/>
-                            <path fill="#b9cde3" d="M0 1v6h-2v3h-2v3h2v-2h2v4h-3v3h-3v3h-3v3h-3v3h-3v3h-3v3h-3v-2h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2v-3h2V7h2V4h2V1z"/>
-                        </g></defs>
-                        <use href="#summit" transform="translate(18 12) scale(.7 .75)"/>
-                        <use href="#summit" transform="translate(62 12) scale(.7 .75)"/>
-                        <use href="#summit" x="40" y="3"/>
-                        <path fill="#081727" d="M36 39v-7h2v-2h4v2h2v7z"/>
-                        <path fill="#adc2db" d="M38 28h4v2h-4zM35 30h2v2h-2zM43 30h2v2h-2zM33 33h3v2h-3zM44 33h3v2h-3zM32 36h4v3h-4zM44 36h4v3h-4z"/>
-                        <path fill="#e24f19" d="M37 39v-2h1v-2h3v1h1v1h1v2z"/>
-                        <path fill="#ffca42" d="M39 36h2v2h-2z"/>
-                        <use href="icon.svg?v=hero-2#hero" x="20" y="51"/>
-                    </svg>
+                    <canvas class="splash-art" width="744" height="660" role="img"
+                        aria-label="An adventurer rests by a campfire beside a river. A forest road leads to the ruins."></canvas>
                     <div>
                         <h3>PocketFAangband</h3>
                         <p class="splash-subtitle">
