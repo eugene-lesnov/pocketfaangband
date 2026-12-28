@@ -1,8 +1,8 @@
 diff --git a/docs/command.rst b/docs/command.rst
-index 8e4f3b3..be2bae6 100644
+index 8e4f3b3..74b91d4 100644
 --- a/docs/command.rst
 +++ b/docs/command.rst
-@@ -141,6 +141,47 @@ Go down staircase or along a path (``>``)
+@@ -141,6 +141,51 @@ Go down staircase or along a path (``>``)
    will take you on a path to a more dangerous level. See "Go Up Staircase" for
    more info. This command takes some energy.
  
@@ -29,8 +29,12 @@ index 8e4f3b3..be2bae6 100644
 +  Exploration first chooses a route to the next unexplored area, then
 +  detours for known treasure and items you would automatically pick up
 +  if that adds at most ten movement turns to the route. Once no unexplored
-+  area is reachable, it collects other reachable items. The usual pickup
-+  rules apply, including limits such as ``=g5``. Ignored items are skipped.
++  area is reachable, it collects other reachable items eligible for pickup.
++  With **Always pickup items** on, exploration also seeks sensed items
++  if you have a free pack slot. Otherwise, pickup inscriptions such as
++  ``!g``, ``=g`` and ``=g5`` apply, and **Always pickup items matching
++  inventory** lets you collect matches for items in your pack or quiver.
++  Exploration skips ignored items once you recognize them.
 +  If a monster comes into view as you step onto a pile, you only pick
 +  up gold.
 +
@@ -51,7 +55,7 @@ index 8e4f3b3..be2bae6 100644
  ================
  
 diff --git a/docs/option.rst b/docs/option.rst
-index d6b0b30..7702f8a 100644
+index d6b0b30..d8b3841 100644
 --- a/docs/option.rst
 +++ b/docs/option.rst
 @@ -41,11 +41,9 @@ Rogue-like commands ``rogue_like_commands``
@@ -63,14 +67,14 @@ index d6b0b30..7702f8a 100644
 -  staircase of the appropriate kind. Adds a command, ``p``, in both
 -  the original and "roguelike" command sets to move to the nearest
 -  unexplored location.
-+  PocketFAangband always enables this option. Away from stairs and wilderness
-+  paths, ``<`` and ``>`` take you toward the nearest known staircase or path
-+  of the requested kind. In both keysets, ``p`` explores the current level.
++  PocketFAangband always enables this option. Use Actions to walk to the
++  nearest known staircase or wilderness path of the requested kind.
++  Use ``<`` or ``>`` to change levels. In both keysets, ``p`` explores the current level.
  
  Use sound ``use_sound``
    Turns on sound effects, if your system supports them.
 diff --git a/docs/playing.rst b/docs/playing.rst
-index a1090b7..7848240 100644
+index a1090b7..1bd45d5 100644
 --- a/docs/playing.rst
 +++ b/docs/playing.rst
 @@ -117,7 +117,7 @@ Original Keyset Command Summary
@@ -106,8 +110,8 @@ index a1090b7..7848240 100644
 -when the autoexplore_commands option is on.
 +PocketFAangband enables the :ref:`Autoexplore Commands Option <autoexplore-commands-option>`.
 +Use ``<`` or ``>`` on the appropriate staircase or wilderness path to change
-+levels. Elsewhere, they take you toward the nearest known staircase or path
-+of that kind. Use ``p`` to explore until disturbed or out of routes.
++levels. Use Actions to walk to the nearest known staircase or path of the
++requested kind. Use ``p`` to explore until disturbed or out of routes.
  
  .. index::
     single: roguelike keyset
@@ -144,20 +148,22 @@ index a1090b7..7848240 100644
 -when the autoexplore_commands option is on.
 +PocketFAangband enables the :ref:`Autoexplore Commands Option <autoexplore-commands-option>`.
 +Use ``<`` or ``>`` on the appropriate staircase or wilderness path to change
-+levels. Elsewhere, they take you toward the nearest known staircase or path
-+of that kind. Use ``p`` to explore until disturbed or out of routes.
++levels. Use Actions to walk to the nearest known staircase or path of the
++requested kind. Use ``p`` to explore until disturbed or out of routes.
  
  .. _disturb-player:
  .. index::
-@@ -592,7 +582,7 @@ Pathfinding
+@@ -592,8 +582,8 @@ Pathfinding
  
  If you use 'g' from targeting or looking to move to a location, click with
  the first mouse button on the map, click with the second mouse button on the
 -map and select the option to pathfind, or use '<', '>', or 'p' when the
-+map and select the option to pathfind, or use '<' or '>' when the
- :ref:`Autoexplore Commands Option <autoexplore-commands-option>` is on, the
+-:ref:`Autoexplore Commands Option <autoexplore-commands-option>` is on, the
++map and select the option to pathfind, or use Actions to walk to the
++nearest known staircase or path, the
  game computes a path to the destination and then launches you along that path.
  The computation of the path looks for a path which will take the minimum amount
+ of turns to traverse.  In doing so, it uses your current state to compute how
 @@ -621,10 +611,8 @@ process will also be interrupted by other events that
  :ref:`disturb <disturb-player>`.  If following the path was interrupted and
  you have not issued another command, repeating the previous command (``n`` in
@@ -166,8 +172,8 @@ index a1090b7..7848240 100644
 -down staircase, or unknown location, respectively, and compute a path to it
 -from your current location; otherwise, it will compute a path to the original
 -destination from your current location) and start along that path.
-+from your current location and start along it.  For '<' or '>', the game
-+will find the nearest known staircase of the requested kind.
++from your current location and start along it.  For staircase or wilderness path navigation,
++the game will find the nearest known exit of the requested kind.
  
  Following a path can automatically open a door or dig out impassable rubble
  that is in the path.  It will only do so if you know the terrain in all the
@@ -185,13 +191,17 @@ index f2ed38b..88312a8 100644
  desc: and drains a level-dependent number of hitpoints, healing and nourishing
  desc: you.  When first transformed you will temporarily be able
 diff --git a/lib/help/commands.txt b/lib/help/commands.txt
-index f95f728..02932e1 100644
+index f95f728..446a459 100644
 --- a/lib/help/commands.txt
 +++ b/lib/help/commands.txt
-@@ -6,14 +6,14 @@ Original Keyset Command Summary
- the letter key with the control key also depressed.  You may also press
- and release ^ and then press and release the letter key to activate the
- same command in case your system intercepts the control plus key
+@@ -2,72 +2,69 @@
+ Original Keyset Command Summary
+ ===============================
+ 
+-^ followed by a letter is an abbreviation for pressing and releasing
+-the letter key with the control key also depressed.  You may also press
+-and release ^ and then press and release the letter key to activate the
+-same command in case your system intercepts the control plus key
 -combination and does not pass it on.  The autoexplore_commands option
 -modifies the '<', '>', and 'p' commands.  When that option is off (that
 -is the default), the commands act as described below.  When that option
@@ -200,43 +210,115 @@ index f95f728..02932e1 100644
 -staircase of the appropriate kind if the player is not already at that
 -kind of staircase.  'p' will move to the nearest unexplored location
 -when the autoexplore_commands option is on.
-+combination and does not pass it on.
++Press Enter for All FAangband commands. For a key such as ^p, hold
++Control and press p, or press ^ followed by p.
 +
 +Use '<' or '>' on the appropriate staircase or wilderness path to change
-+levels. Elsewhere, they take you toward the nearest known staircase or path
-+of that kind. Use 'p' to explore until disturbed or out of routes.
++levels. Use Actions to walk to the nearest known staircase or path of
++the requested kind. Use 'p' to explore until disturbed or out of routes.
 +Use 's' with Stealing. Use '!' to return to normal from any form, or to
 +assume bear form as a Beorning. Activate dragon scale mail to breathe in
 +its dragon form once it has recharged.
  
    a    Aim a wand                      A    Activate an object
    b    Browse a book                   B    -
-@@ -33,7 +33,7 @@ when the autoexplore_commands option is on.
-   p    - (see above)                   P    -
-   q    Quaff a potion                  Q    Retire character & quit
-   r    Read a scroll                   R    Rest for a period
+   c    Close a door                    C    Character description
+-  d    Drop an item                    D    Disarm a trap or lock a door
+-  e    List equipped items             E    Eat some food
+-  f    Fire an item                    F    Fuel your lantern/torch
+-  g    Get objects on floor            G    Gain new spells/prayers
+-  h    Fire default ammo at target     H    -
+-  i    List contents of pack           I    Inspect an item
++  d    Drop an item                    D    Disarm a trap or chest
++  e    Display equipment listing       E    Eat some food
++  f    Fire your missile weapon        F    Fuel your light source
++  g    Pick up objects                 G    Gain new spells
++  h    Fire at nearest target          H    -
++  i    Display inventory listing       I    Examine an item
+   j    -                               J    -
+-  k    Ignore an item                  K    Toggle ignore
++  k    Ignore an item                  K    Toggle ignoring of items
+   l    Look around                     L    Locate player on map
+-  m    Cast a spell                    M    Display map of entire level
++  m    Cast a spell                    M    Full dungeon map
+   n    Repeat previous command         N    -
+-  o    Open a door or chest            O    -
+-  p    - (see above)                   P    -
+-  q    Quaff a potion                  Q    Retire character & quit
+-  r    Read a scroll                   R    Rest for a period
 -  s    Steal from a monster (rogues)   S    Interact with specialties
-+  s    Steal from a monster            S    Interact with specialties
-   t    Take off equipment              T    Dig a tunnel
+-  t    Take off equipment              T    Dig a tunnel
++  o    Open a door or a chest          O    -
++  p    Start exploring                 P    -
++  q    Quaff a potion                  Q    Retire character and quit
++  r    Read a scroll                   R    Rest for a while
++  s    Steal from a monster            S    View abilities
++  t    Take off/unwield an item        T    Dig a tunnel
    u    Use a staff                     U    Use an item
-   v    Throw an item                   V    Display version info
-@@ -41,7 +41,7 @@ when the autoexplore_commands option is on.
+-  v    Throw an item                   V    Display version info
+-  w    Wear/wield equipment            W    Walk into a trap
++  v    Throw an item                   V    Version info
++  w    Wear/wield an item              W    Walk into a trap
    x    -                               X    -
    y    -                               Y    -
    z    Zap a rod                       Z    -
 -  !    Change shape (Beornings)        ^a   (special - debug command)
-+  !    Change shape                    ^a   (special - debug command)
++  !    Change shape                    ^a   Debug mode commands
    @    -                               ^b   -
-   #    Check time                      ^c   (special - break)
+-  #    Check time                      ^c   (special - break)
++  #    Show the time of day            ^c   (special - break)
    $    Move house                      ^d   -
+-  %    -                               ^e   Toggle inven/equip window
++  %    -                               ^e   Toggle windows
+   ^    (special - control key)         ^f   Repeat level feeling
+   &    -                               ^g   Do autopickup
+   *    Target monster or location      ^h   -
+   (    -                               ^i   (special - tab)
+-  )    Dump screen to a file           ^j   (special - linefeed)
++  )    Save "screen dump"              ^j   (special - linefeed)
+   {    Inscribe an object              ^k   -
+   }    Uninscribe an object            ^l   Center map
+   [    Display visible monster list    ^m   (special - return)
+-  ]    Display visible object list     ^n   -
++  ]    Display visible item list       ^n   -
+   -    -                               ^o   Show previous message
+   _    -                               ^p   Show previous messages
+   +    Alter grid, set monster trap    ^q   -
+-  =    Set options                     ^r   Redraw the screen
+-  ;    Walk (with pickup)              ^s   Save and don't quit
++  =    Interact with options           ^r   Redraw the screen
++  ;    Walk                            ^s   Save and don't quit
+   :    Take notes                      ^t   -
+   '    Target closest monster          ^u   -
+-  "    Enter a user pref command       ^v   -
+-  ,    Stay still (with pickup)        ^w   (special - wizard mode)
+-  <    Go up staircase (see above)     ^x   Save and quit
+-  .    Run                             ^y   -
+-  >    Go down staircase (see above)   ^z   -
+-  \    (special - bypass keymap)        ~   Check knowledge
+-  `    (special - escape)               ?   Display help
++  "    Load a single pref line         ^v   -
++  ,    Stand still                     ^w   Toggle wizard mode
++  <    Go up staircase                 ^x   Save and quit
++  .    Start running                   ^y   -
++  >    Go down staircase               ^z   -
++  \    (special - bypass keymap)       ~    Check knowledge
++  `    (special - escape)              ?    Help
+   /    Identify symbol
+-  |    List contents of quiver
++  |    Display quiver listing
 diff --git a/lib/help/r_comm.txt b/lib/help/r_comm.txt
-index 12be9ba..a555977 100644
+index 12be9ba..d526893 100644
 --- a/lib/help/r_comm.txt
 +++ b/lib/help/r_comm.txt
-@@ -6,14 +6,14 @@ Roguelike Keyset Command Summary
- the letter key with the control key also depressed.  You may also press
- and release ^ and then press and release the letter key to activate the
- same command in case your system intercepts the control plus key
+@@ -2,74 +2,69 @@
+ Roguelike Keyset Command Summary
+ ================================
+ 
+-^ followed by a letter is an abbreviation for pressing and releasing
+-the letter key with the control key also depressed.  You may also press
+-and release ^ and then press and release the letter key to activate the
+-same command in case your system intercepts the control plus key
 -combination and does not pass it on.  The autoexplore_commands option
 -modifies the '<', '>', and 'p' commands.  When that option is off (that
 -is the default), the commands act as described below.  When that option
@@ -245,35 +327,105 @@ index 12be9ba..a555977 100644
 -staircase of the appropriate kind if the player is not already at that
 -kind of staircase.  'p' will move to the nearest unexplored location
 -when the autoexplore_commands option is on.
-+combination and does not pass it on.
-+
++Press Enter for All FAangband commands. For a key such as ^p, hold
++Control and press p, or press ^ followed by p.
+ 
+-  a    Zap a rod (Activate)            A    Activate an object
 +Use '<' or '>' on the appropriate staircase or wilderness path to change
-+levels. Elsewhere, they take you toward the nearest known staircase or path
-+of that kind. Use 'p' to explore until disturbed or out of routes.
++levels. Use Actions to walk to the nearest known staircase or path of
++the requested kind. Use 'p' to explore until disturbed or out of routes.
 +Use 's' with Stealing. Use '!' to return to normal from any form, or to
 +assume bear form as a Beorning. Activate dragon scale mail to breathe in
 +its dragon form once it has recharged.
- 
-   a    Zap a rod (Activate)            A    Activate an object
++
++  a    Zap a rod                       A    Activate an object
    b    (walk - south west)             B    (run - south west)
-@@ -33,7 +33,7 @@ when the autoexplore_commands option is on.
-   p    - (see above)                   P    Browse a book
-   q    Quaff a potion                  Q    Retire character & quit
-   r    Read a scroll                   R    Rest for a period
+   c    Close a door                    C    Character description
+-  d    Drop an item                    D    Disarm a trap or lock a door
+-  e    List equipped items             E    Eat some food
+-  f    -                               F    Fuel your lantern/torch
+-  g    Get objects on floor            G    Gain new spells/prayers
++  d    Drop an item                    D    Disarm a trap or chest
++  e    Display equipment listing       E    Eat some food
++  f    -                               F    Fuel your light source
++  g    Pick up objects                 G    Gain new spells
+   h    (walk - west)                   H    (run - west)
+-  i    List contents of pack           I    Inspect an item
++  i    Display inventory listing       I    Examine an item
+   j    (walk - south)                  J    (run - south)
+   k    (walk - north)                  K    (run - north)
+   l    (walk - east)                   L    (run - east)
+-  m    Cast a spell                    M    Display map of entire level
++  m    Cast a spell                    M    Full dungeon map
+   n    (walk - south east)             N    (run - south east)
+-  o    Open a door or chest            O    Toggle ignore
+-  p    - (see above)                   P    Browse a book
+-  q    Quaff a potion                  Q    Retire character & quit
+-  r    Read a scroll                   R    Rest for a period
 -  s    Steal from a monster (rogues)   S    Interact with specialties
-+  s    Steal from a monster            S    Interact with specialties
-   t    Fire an item                    T    Take off equipment
+-  t    Fire an item                    T    Take off equipment
++  o    Open a door or a chest          O    Toggle ignoring of items
++  p    Start exploring                 P    Browse a book
++  q    Quaff a potion                  Q    Retire character and quit
++  r    Read a scroll                   R    Rest for a while
++  s    Steal from a monster            S    View abilities
++  t    Fire your missile weapon        T    Take off/unwield an item
    u    (walk - north east)             U    (run - north east)
-   v    Throw an item                   V    Display version info
-@@ -41,7 +41,7 @@ when the autoexplore_commands option is on.
+-  v    Throw an item                   V    Display version info
+-  w    Wear/wield equipment            W    Locate player on map (Where)
++  v    Throw an item                   V    Version info
++  w    Wear/wield an item              W    Locate player on map
    x    Look around                     X    Use an item
    y    (walk - north west)             Y    (run - north west)
-   z    Aim a wand (Zap)                Z    Use a staff (Zap)
+-  z    Aim a wand (Zap)                Z    Use a staff (Zap)
 -  !    Change shape (Beornings)        ^a   (special - debug command)
-+  !    Change shape                    ^a   (special - debug command)
++  z    Aim a wand                      Z    Use a staff
++  !    Change shape                    ^a   Debug mode commands
    @    Center map                      ^b   (alter - south west)
-   #    Check time                      ^c   (special - break)
+-  #    Check time                      ^c   (special - break)
++  #    Show the time of day            ^c   (special - break)
    $    Move house                      ^d   Ignore an item
+-  %    -                               ^e   Toggle inven/equip window
++  %    -                               ^e   Toggle windows
+   ^    (special - control key)         ^f   Repeat level feeling
+   &    -                               ^g   Do autopickup
+   *    Target monster or location      ^h   (alter - west)
+-  (    -                               ^i   (special - tab)
+-  )    Dump screen to a file           ^j   (alter - south)
++  (    -                               ^i   Fire at nearest target
++  )    Save "screen dump"              ^j   (alter - south)
+   {    Inscribe an object              ^k   (alter - north)
+   }    Uninscribe an object            ^l   (alter - east)
+   [    Display visible monster list    ^m   (special - return)
+-  ]    Display visible object list     ^n   (alter - south east)
++  ]    Display visible item list       ^n   (alter - south east)
+   -    Walk into a trap                ^o   Show previous message
+   _    -                               ^p   Show previous messages
+   +    Alter grid, set monster trap    ^q   -
+-  =    Set options                     ^r   Redraw the screen
+-  ;    Walk (with pickup)              ^s   Save and don't quit
++  =    Interact with options           ^r   Redraw the screen
++  ;    Walk                            ^s   Save and don't quit
+   :    Take notes                      ^t   Dig a tunnel
+   '    Target closest monster          ^u   (alter - north east)
+-  "    Enter a user pref command       ^v   Repeat previous command
+-  ,    Run                             ^w   (special - wizard mode)
+-  <    Go up staircase (see above)     ^x   Save and quit
+-  .    Stay still (with pickup)        ^y   (alter - north west)
+-  >    Go down staircase (see above)   ^z   -
++  "    Load a single pref line         ^v   Repeat previous command
++  ,    Start running                   ^w   Toggle wizard mode
++  <    Go up staircase                 ^x   Save and quit
++  .    Stand still                     ^y   (alter - north west)
++  >    Go down staircase               ^z   -
+   \    (special - bypass keymap)       ~    Check knowledge
+-  `    (special - escape)              ?    Display help
++  `    (special - escape)              ?    Help
+   /    Identify symbol
+-  TAB  Fire default ammo at target
+-  |    List contents of quiver
+-
++  |    Display quiver listing
 diff --git a/src/Makefile.inc b/src/Makefile.inc
 index 93b67e9..5ffa52b 100644
 --- a/src/Makefile.inc
@@ -14149,6 +14301,75 @@ index 8e5a78b..488025e 100644
 +label:Blindness resistance
  label5:pBlnd
  priority:-1
+ 
+diff --git a/lib/help/symbols.txt b/lib/help/symbols.txt
+index 6a4d884..e4beb3a 100644
+--- a/lib/help/symbols.txt
++++ b/lib/help/symbols.txt
+@@ -1,24 +1,12 @@
+ Symbols On Your Map
+ ===================
+ 
+-Symbols on your map can be broken down into three categories: Features of
+-the dungeon such as walls, floor, doors, and traps; Objects which can be
+-picked up such as treasure, weapons, magical devices, etc.; and Creatures
+-which may or may not move about the dungeon, but are mostly harmful to your
+-character's well-being.
+-
+-Some symbols are used to represent more than one type of entity, and some
+-symbols are used to represent entities in more than one category.  The "@"
+-symbol (by default) is used to represent the character.
+-
+-It will not be necessary to remember all of the symbols and their meanings.
+-The "slash" command ('/') will identify any character appearing on your
+-map (see 'commands.txt').
+-
+-Note that you can use a "user pref file" to change any of these symbols to
+-something you are more comfortable with.
+-
++These are the default ASCII symbols. Use Menu → Tiles to switch
++between ASCII and graphical tiles.
+ 
++@ represents your character. A symbol can have several meanings.
++Use Look to inspect a grid, or use Identify symbol ('/') to look
++up a symbol in ASCII mode.
+ 
+ Features that do not block line of sight
+ ----------------------------------------
+@@ -31,12 +19,15 @@ Features that do not block line of sight
+ '  A broken door                 6  Entrance to Magic Shop
+ <  A staircase up                7  Entrance to the Black Market
+ >  A staircase down              8  Entrance to your Home
+-#  A pool of lava
++#  Lava                          9  Entrance to Travelling Merchant
++<  A path to less danger         >  A path to greater danger
++.  Grass, road, water or sand dune
+ 
+ 
+ Features that block line of sight
+ ---------------------------------
+ 
+++  Lowland or highland trees
+ #  A secret door                 #  A wall
+ +  A closed door                 %  A mineral vein
+ +  A locked door                 *  A mineral vein with treasure
+@@ -54,7 +45,7 @@ _  A staff                       {  A shot, arrow, or bolt
+ =  A ring                        (  Soft armour
+ "  An amulet                     [  Hard armour
+ $  Gold or gems                  ]  Misc. armour
+-~  Lights, Tools, Chests, etc.   )  A shield
++~  Lights, Tools, Chests, etc    )  A shield
+ &  Multiple items
+ 
+ 
+@@ -85,7 +76,7 @@ t  Townsperson                T  Troll
+ u  Minor Demon                U  Major Demon
+ v  Vortex                     V  Vampire
+ w  Worm or Worm Mass          W  Wight/Wraith
+-x  -                          X  Xorn/Xaren
++x  Lurker or Trapper          X  Xorn/Xaren
+ y  Yeek                       Y  Yeti
+ z  Zombie/Mummy               Z  Zephyr Hound
  
 diff --git a/src/obj-ignore.c b/src/obj-ignore.c
 index 56df75e..30304a5 100644
