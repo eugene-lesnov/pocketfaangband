@@ -350,6 +350,7 @@ const menuIcons = document.querySelector("#menu-icons").content;
 function menuIcon(name) {
     return menuIcons.querySelector(`[data-icon="${name}"]`).cloneNode(true);
 }
+const layoutByMapButtonSide = { left: "Right-handed", right: "Left-handed" };
 const themeNames = { system: "System", light: "Light", dark: "Dark" };
 window.addEventListener("atlas-theme-change", () => {
     const light = document.documentElement.dataset.theme === "light";
@@ -3120,7 +3121,7 @@ function controlsHelp() {
             "Tap a menu row to select it. The current selection is highlighted. Dimmed actions are unavailable. A right arrow opens another page. Tap ⋯ for item actions.",
             "Use the up and down arrows in a panel heading to expand or collapse it. Item and spell pickers, visible lists and map details remember their size."],
         ["Interface settings",
-            `Open Menu → Controls to choose which side shows the map buttons and quick actions. Choosing Right moves Actions and Shortcuts to the left. Adjust Run swipe radius to change how far you drag to start running. Tap Reset to restore ${defaultRunDistance} px.`,
+            `Open Menu → Controls to choose a control layout. Right-handed places Actions and Shortcuts on the right. Left-handed moves them to the left and the map buttons to the right. Adjust Run swipe radius to change how far you drag to start running. Tap Reset to restore ${defaultRunDistance} px.`,
             "Use Theme to change the interface colors and Tiles to switch between ASCII and graphical tiles."],
         ["Saves & transfers",
             "Choose Menu → Save and quit before transferring a character. In Save slots, use Export save beside the character to save a copy.",
@@ -5613,14 +5614,13 @@ function renderActionsPanel() {
     if (openPanel === "controls" || openPanel === "theme") {
         const theme = openPanel === "theme";
         const label = document.createElement("h3");
-        label.textContent = theme ? "Appearance" : "Map buttons and quick actions";
+        label.textContent = theme ? "Appearance" : "Control layout";
         const choices = document.createElement("div");
         choices.className = "setting-choices";
         choices.setAttribute("role", "group");
         choices.setAttribute("aria-label", label.textContent);
         const selected = theme ? atlasTheme.choice : preferences.mapButtonSide;
-        for (const name of theme ? Object.values(themeNames) : ["Left", "Right"]) {
-            const value = name.toLowerCase();
+        for (const [value, name] of Object.entries(theme ? themeNames : layoutByMapButtonSide)) {
             const button = makeButton(name);
             if (theme) button.dataset.theme = value;
             button.setAttribute("aria-pressed", String(selected === value));
@@ -5752,7 +5752,7 @@ function renderActionsPanel() {
         actionsScreen.replaceChildren(
             mapInfoActions, commands, keys,
             group("Interface",
-                panelButton("controls", "Controls", preferences.mapButtonSide === "left" ? "Left" : "Right"),
+                panelButton("controls", "Controls", layoutByMapButtonSide[preferences.mapButtonSide]),
                 shortcuts, panelButton("tiles", "Tiles", graphicsModes.get(currentGraphics).label),
                 panelButton("theme", "Theme", themeNames[atlasTheme.choice], light ? "sun" : "moon")),
             group("Game",
