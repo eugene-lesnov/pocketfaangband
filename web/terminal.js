@@ -265,6 +265,8 @@ const pickerList = createMenuList("picker-list", "picker-description");
 let activeList = pageList;
 let lastMenuScrollSize;
 const menuActions = document.querySelector("#menu-actions");
+const equipmentPositions = new Map();
+let comparisonPosition;
 const optionSaveStatus = document.querySelector("#option-save-status");
 const picker = document.querySelector("#picker");
 const pickerHeading = document.querySelector("#picker-heading");
@@ -1302,8 +1304,9 @@ function renderOutcome({ kind, name, race, className, level, place, exp, gold, c
     }
 }
 
-function renderResultsList({ title, sections, description }) {
+function renderResultsList({ title, sections }) {
     const nodes = [];
+    const cards = [];
     for (const { title: section, entries } of sections) {
         if (!section && !entries.length && sections.length > 1) continue;
         if (section) {
@@ -1321,27 +1324,45 @@ function renderResultsList({ title, sections, description }) {
             continue;
         }
         const list = document.createElement("ul");
-        for (const { text, detail, highlighted } of entries) {
+        for (const { text, detail, highlighted, visual, description } of entries) {
             const item = document.createElement("li");
-            item.textContent = text;
+            const label = description ? document.createElement("span") : item;
+            label.textContent = text;
+            if (visual) label.prepend(menuSymbol(visual));
             if (highlighted) item.setAttribute("aria-current", "true");
             if (detail) {
                 const caption = document.createElement("small");
                 caption.textContent = highlighted ? `This run\n${detail}` : detail;
-                item.append(caption);
+                label.append(caption);
+            }
+            if (description) {
+                item.className = "character-detail";
+                const card = document.createElement("details");
+                card.className = "equipment-description";
+                const summary = document.createElement("summary");
+                summary.append(label);
+                const body = document.createElement("div");
+                body.className = "detail-text";
+                renderDescription(body, description);
+                card.append(summary, body);
+                item.append(card);
+                cards.push(card);
             }
             list.append(item);
         }
         nodes.push(list);
     }
-    if (description) {
-        const body = document.createElement("div");
-        body.className = "detail-text";
-        renderDescription(body, description);
-        nodes.push(body);
-    }
+    if (cards.length === 1) cards[0].open = true;
     resultsList.replaceChildren(...nodes);
-    resultsList.scrollTop = 0;
+    if (comparisonPosition && context.resultsList.action && cards.length) {
+        cards.forEach((card, index) => {
+            card.open = comparisonPosition.open[index];
+        });
+        resultsList.scrollTop = comparisonPosition.top;
+        comparisonPosition = undefined;
+    } else {
+        resultsList.scrollTop = 0;
+    }
 }
 
 function clearResultFile() {
@@ -1773,6 +1794,15 @@ function closeInputPanel(closeKeyboard = true) {
         showPanel();
         trigger?.focus({ preventScroll: true });
         return true;
+    }
+    if (menu?.equipment?.properties) {
+        const search = pageList.summary.querySelector("input");
+        if (search?.value) {
+            search.value = "";
+            filterProperties(search, pageList.rows.querySelectorAll("details"));
+            pageList.rows.querySelector("summary")?.focus({ preventScroll: true });
+            return true;
+        }
     }
     if (!closeKeyboard || !keyboardOpen) return false;
     toggleKeyboard();
@@ -3753,6 +3783,8 @@ function handleWorkerMessage({ data }) {
                     birthPreview.scrollTop = 0;
                     selected?.scrollIntoView({ block: "nearest" });
                 }
+            } else if (menu?.equipment) {
+                positionEquipment(menu);
             } else if (menu?.search) {
                 const selected = pageList.rows.querySelector('[data-menu-cursor]');
                 (selected ?? knowledgeSearch).focus({ preventScroll: true });
@@ -3822,7 +3854,7 @@ function handleWorkerMessage({ data }) {
             }
             if (returningPanel) {
                 restoreActionFocus(actionsScreen.querySelector(`[data-key="${returningPanel.key}"]`), returningPanel.scroll);
-            } else if (returningScroll !== undefined && !menu?.search) {
+            } else if (returningScroll !== undefined && !menu?.search && !menu?.equipment) {
                 pageList.scrollArea.scrollTop = returningScroll;
                 if (menu?.store?.inspectOnly) {
                     const selected = pageList.rows.querySelector('[data-menu-cursor]');
@@ -4085,6 +4117,11 @@ function sendInput(input) {
     const recallDepth = mode === "confirm" && context.prompt?.trim() === "Set recall depth to current depth?";
     const cancelled = !recallDepth && (back || (mode === "confirm" && input.type === "key" && input.code === keyCode("n")));
     if (menuSection) menuSection.back = back;
+    if (input.type === "key" && context.resultsList?.action && input.code === keyCode(context.resultsList.action.key)) {
+        comparisonPosition = { top: resultsList.scrollTop,
+            open: [...resultsList.querySelectorAll(".equipment-description")].map(card => card.open) };
+    }
+    if (menu?.equipment) saveEquipmentPosition(input);
     if (commandOrigin) commandOrigin.back = cancelled || mode === "overview" ||
         (mode === "details" && input.type === "key" && input.code === keyCode("Enter"));
     if (inventoryView) inventoryView.cancelled = cancelled &&
@@ -5960,7 +5997,206 @@ function makeMenuButton(row, label = row.name, birth = false, ending = false) {
     return button;
 }
 
-function renderMenu(state, description = state?.listChoice ? "" : state?.description ?? "") {
+function equipmentPage({ properties, selection }) {
+    return selection >= 0 ? "items" : properties ? "properties" : "slots";
+}
+
+function saveEquipmentPosition(input) {
+    const { items, rows, summary } = pageList;
+    const search = summary.querySelector("input");
+    const page = equipmentPage(menu.equipment);
+    const previous = equipmentPositions.get(page);
+    const groups = new Map([...rows.querySelectorAll("details")].map(group =>
+        [group.dataset.group, group.dataset.wasOpen === undefined ? group.open : group.dataset.wasOpen === "true"]));
+    const selecting = input.type === "menu-row" || input.type === "menu-preview";
+    equipmentPositions.set(page, {
+        top: items.scrollTop, groups, search: search?.value,
+        cursor: selecting ? input.code : previous?.cursor,
+        action: selecting ? input.type : previous?.action
+    });
+}
+
+function sizeEquipmentHeader() {
+    const { items, rows } = pageList;
+    const card = rows.querySelector(".equipment-current");
+    const pin = card && !card.querySelector('[aria-expanded="true"]') &&
+        card.offsetHeight < items.clientHeight / 2;
+    card?.classList.toggle("pinned", pin);
+    items.style.setProperty("--equipment-offset", pin ? card.offsetHeight + "px" : "");
+}
+
+function positionEquipment(state) {
+    const { items, rows } = pageList;
+    sizeEquipmentHeader();
+    const saved = equipmentPositions.get(equipmentPage(state.equipment));
+    const selected = saved && rows.querySelector(`[data-input="${saved.action}"][data-value="${saved.cursor}"]`);
+    const focus = selected?.getClientRects().length ? selected :
+        [...rows.querySelectorAll("button, details:not([open]) > summary")].find(el => el.getClientRects().length);
+    (focus ?? rows).focus({ preventScroll: true });
+    items.scrollTop = saved?.top ?? 0;
+    if (selected && saved.action === "menu-preview" && !selected.closest(".pinned")) {
+        selected.scrollIntoView({ block: state.equipment.expanded === saved.cursor ? "start" : "nearest" });
+    }
+    lastMenuScrollSize = menuScrollSize(items);
+}
+
+function equipmentCard(row, state) {
+    const { current, expanded, properties, canCompare } = state.equipment;
+    const card = document.createElement("div");
+    card.className = "equipment-card";
+    if (row.index === current) {
+        card.classList.add("equipment-current");
+        const heading = document.createElement("h3");
+        heading.textContent = "Currently equipped";
+        card.append(heading);
+    }
+    const button = makeMenuButton(row);
+    button.dataset.input = "menu-preview";
+    button.setAttribute("aria-expanded", String(expanded === row.index));
+    const label = button.firstElementChild;
+    if (row.visual) button.prepend(menuSymbol(row.visual));
+    if (row.effects?.length) {
+        const effects = document.createElement("small");
+        effects.className = "equipment-effects";
+        if (properties) {
+            const value = document.createElement("strong");
+            value.textContent = row.effects[0];
+            effects.append(value);
+            if (row.effects.length > 1) effects.append(" · ", row.effects.slice(1).join(" · "));
+        } else {
+            effects.textContent = row.effects.join(" · ");
+        }
+        label.append(effects);
+    }
+    card.append(button);
+    if (expanded === row.index) {
+        const body = document.createElement("div");
+        body.className = "detail-text";
+        renderDescription(body, state.description || "No further information.");
+        card.append(body);
+        if (canCompare) {
+            const compare = makeInput("menu-row", row.index, "Compare with…");
+            compare.className = "opens-page";
+            card.append(compare);
+        }
+    }
+    return card;
+}
+
+function filterProperties(search, groups) {
+    const query = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const section of groups) {
+        let any = false;
+        for (const button of section.querySelectorAll("button")) {
+            button.hidden = !button.dataset.name.includes(query);
+            if (!button.hidden) any = true;
+        }
+        section.hidden = !any;
+        if (any) ++matches;
+        if (query && section.dataset.wasOpen === undefined) section.dataset.wasOpen = String(section.open);
+        if (query) section.open = any;
+        else if (section.dataset.wasOpen !== undefined) {
+            section.open = section.dataset.wasOpen === "true";
+            delete section.dataset.wasOpen;
+        }
+    }
+    pageList.empty.hidden = matches > 0;
+    pageList.items.scrollTop = 0;
+}
+
+function renderEquipment(state) {
+    const { summary, sections, rows, empty } = pageList;
+    const { selection, current, properties, restore, status } = state.equipment;
+    const index = selection < 0;
+    const page = equipmentPage(state.equipment);
+    if (!restore) {
+        if (index) equipmentPositions.clear();
+        else equipmentPositions.delete(page);
+    }
+    const saved = equipmentPositions.get(page);
+    sections.setAttribute("aria-label", "Compare equipment");
+    summary.replaceChildren();
+    rows.replaceChildren();
+    const groups = new Map();
+    const entries = index && properties ?
+        [...state.rows].sort((a, b) => Number(!!b.entryCount) - Number(!!a.entryCount)) : state.rows;
+    for (const row of entries) {
+        let parent = rows;
+        if (row.group) {
+            if (!groups.has(row.group)) {
+                const group = document.createElement("details");
+                group.dataset.group = row.group;
+                const title = document.createElement("summary");
+                title.textContent = row.group;
+                group.append(title);
+                group.open = saved?.groups?.get(row.group) ?? (!index && (groups.size === 0 || !row.collapsible));
+                groups.set(row.group, group);
+                rows.append(group);
+            }
+            parent = groups.get(row.group);
+        }
+        if (index) {
+            const button = makeMenuButton(row);
+            if (properties) button.dataset.name = row.name.toLowerCase();
+            else button.classList.add("equipment-slot");
+            if (row.visual) button.prepend(menuSymbol(row.visual));
+            const count = document.createElement("span");
+            count.className = "knowledge-count";
+            count.textContent = row.entryCount;
+            button.append(count);
+            const noun = properties ? "item" : "replacement";
+            button.setAttribute("aria-label", [row.name, row.detail,
+                row.entryCount + " " + noun + (row.entryCount === 1 ? "" : "s")].filter(Boolean).join(", "));
+            parent.append(button);
+        } else {
+            parent.append(equipmentCard(row, state));
+        }
+    }
+    if (!index) {
+        for (const group of groups.values()) group.firstChild.append(` (${group.childElementCount - 1})`);
+    }
+    empty.hidden = index || groups.size > 0;
+    empty.textContent = index ? "No matches." : properties ? "No items with this known property." : "No replacements for this slot.";
+    if (index && properties) {
+        const search = document.createElement("input");
+        search.type = "search";
+        search.autocomplete = "off";
+        search.placeholder = "Search properties";
+        search.setAttribute("aria-label", search.placeholder);
+        search.value = saved?.search ?? "";
+        search.addEventListener("input", () => filterProperties(search, groups.values()));
+        summary.append(search);
+        if (search.value) filterProperties(search, groups.values());
+    } else if (!index && properties) {
+        const player = document.createElement("strong");
+        player.textContent = "@ Player";
+        summary.append(player, status);
+    } else if (!index && current < 0) {
+        summary.textContent = "Empty slot";
+    }
+    summary.hidden = !summary.childNodes.length;
+}
+
+function navigateEquipment(event) {
+    const { sections, rows, summary } = pageList;
+    const search = summary.querySelector("input");
+    const typing = event.target === search;
+    if (!typing && !sections.hidden && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        if (!event.repeat) sections.children[event.key === "ArrowLeft" ? 0 : 1].click();
+        return;
+    }
+    const step = event.key === "ArrowDown" || (typing && event.key === "Enter") ? 1 :
+        event.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const choices = [...rows.querySelectorAll("summary, button:enabled")].filter(el => el.getClientRects().length);
+    const next = choices.indexOf(document.activeElement) + step;
+    (next < 0 ? search ?? choices[0] : choices[next])?.focus();
+}
+
+function renderMenu(state, description = state?.listChoice || state?.equipment ? "" : state?.description ?? "") {
     const { screen: menuScreen, description: menuDescription, rows: menuRows,
         sections: menuSections, summary: menuSummary, items: menuItems, empty: menuEmpty } = activeList;
     menuScreen.hidden = !state;
@@ -5980,6 +6216,7 @@ function renderMenu(state, description = state?.listChoice ? "" : state?.descrip
     menuScreen.classList.toggle("unique-menu", state?.uniqueFilter !== undefined);
     menuScreen.classList.toggle("knowledge-stats", !!state?.summary);
     menuScreen.classList.toggle("knowledge-card", !!state?.card);
+    menuScreen.classList.toggle("equipment-browser", !!state?.equipment);
     const outcome = !!context.outcome;
     const saveSlots = mode === "save-slots";
     menuActions.classList.toggle("birth-actions", Boolean(state?.birth));
@@ -6014,7 +6251,7 @@ function renderMenu(state, description = state?.listChoice ? "" : state?.descrip
         state.optionValue === undefined && state.title !== "Screen dump";
     menuScreen.classList.toggle("knowledge-index", knowledgeIndex);
     menuScreen.classList.toggle("search-results", !!state.search);
-    const scrollItems = !!state.search || saveSlots || !!state.store || !!state.summary || !menuSections.hidden;
+    const scrollItems = !!state.search || saveSlots || !!state.store || !!state.summary || !!state.equipment || !menuSections.hidden;
     menuScreen.classList.toggle("scroll-menu-items", scrollItems);
     const scrollArea = scrollItems ? menuItems : menuScreen;
     activeList.scrollArea = scrollArea;
@@ -6025,6 +6262,10 @@ function renderMenu(state, description = state?.listChoice ? "" : state?.descrip
         button.setAttribute("aria-pressed", String(section.active));
         return button;
     }));
+    if (state.equipment) {
+        renderEquipment(state);
+        return;
+    }
     const query = state.search ? knowledgeSearch.value.trim().toLowerCase() : "";
     const results = query ? knowledgeResults(state.rows, query) : undefined;
     const rows = results?.visible ?? (state.search ? state.rows.filter(row => row.sectionOnly) : state.rows);
@@ -6435,6 +6676,7 @@ const menuResize = new ResizeObserver((entries) => {
         if (selected) scrollMenuRowIntoView(selected, pageList.scrollArea);
     }
     if (entries.some(({ target }) => target === scrollArea)) {
+        if (menu?.equipment) sizeEquipmentHeader();
         const previous = lastMenuScrollSize;
         const size = menuScrollSize(scrollArea);
         lastMenuScrollSize = size;
@@ -7115,6 +7357,7 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         return;
     }
+    if (event.isComposing && menu?.equipment) return;
     if (event.key === "Escape" && closeInputPanel(mode !== "key")) {
         event.preventDefault();
         return;
@@ -7130,6 +7373,10 @@ document.addEventListener("keydown", (event) => {
         return;
     }
     if (openPanel || listSelection?.reading) return;
+    if (menu?.equipment && event.key !== "Escape") {
+        if (!event.ctrlKey && !event.metaKey) navigateEquipment(event);
+        return;
+    }
     if (event.ctrlKey || event.metaKey) {
         const key = event.key.toLowerCase();
         if (mode === "key" && event.ctrlKey && !event.metaKey && /^[a-z]$/.test(key)) {

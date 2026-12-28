@@ -724,7 +724,7 @@ EM_JS(void, set_detail_text, (const wchar_t *text, const uint8_t *attrs, size_t 
     else if (target === "list") Module['listDetail'] = detail;
     else if (target === "shortcut") Module['shortcutChoices'].at(-1).description = detail;
     else if (target === "trade") context.trade.description = detail;
-    else if (target === "results") context.resultsList.description = detail;
+    else if (target === "results") context.resultsList.sections.at(-1).entries.at(-1).description = detail;
     else if (target === "ending") context.outcome.art = detail;
     else if (context?.mapDetail) context.detail = detail;
     else Module['inputContext'] = { detail };
@@ -996,9 +996,14 @@ EM_JS(void, set_results_action, (int key, const char *label), {
     Module['inputContext'].resultsList.action = { key: String.fromCharCode(key), label: UTF8ToString(label) };
 });
 
-bool web_show_results(textblock *description, int key, const char *label)
+void web_set_results_item(textblock *description, int attr, wchar_t symbol)
 {
-    if (description) publish_details(description, "results");
+    publish_details(description, "results");
+    publish_menu_symbol(attr, symbol, "results", NULL);
+}
+
+bool web_show_results(int key, const char *label)
+{
     if (!key) {
         web_wait_for_back(WEB_INPUT_RESULTS_LIST);
         return false;
@@ -1517,6 +1522,22 @@ EM_JS(void, web_set_row_group, (const char *name, bool collapsible), {
     const row = Module['inputMenu'].rows.at(-1);
     row.group = UTF8ToString(name);
     row.collapsible = !!collapsible;
+});
+
+EM_JS(void, web_set_equipment_page, (bool properties, int selection, int current, int expanded,
+        const char *status, bool restore, bool can_compare), {
+    const menu = Module['inputMenu'];
+    menu.equipment = { properties: !!properties, selection, current, expanded,
+        status: status ? UTF8ToString(status) : "", restore: !!restore, canCompare: !!can_compare };
+    if (selection < 0) {
+        menu.sections = ["By slot", "By property"].map((label, id) => ({ id, label, active: id === properties }));
+    }
+});
+
+EM_JS(void, web_add_equipment_effect, (const char *text), {
+    const row = Module['inputMenu'].rows.at(-1);
+    if (!row.effects) row.effects = [];
+    row.effects.push(UTF8ToString(text));
 });
 
 void web_set_row_symbol(int attr, wchar_t symbol)

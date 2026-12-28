@@ -165,8 +165,8 @@ self.addEventListener("message", ({ data }) => {
         if (!(data.type === "buy-stat" ? stat?.canIncrease : stat?.canDecrease)) return;
     } else if (["menu-row", "menu-preview", "menu-section", "store-action"].includes(data.type)) {
         if (!waiting?.menu || waiting.mode === "more" || data.request !== waiting.request) return;
-        const { rows, sections, actions, store, birth, burden } = waiting.menu;
-        if (data.type === "menu-preview" && !birth && !burden) return;
+        const { rows, sections, actions, store, equipment, birth, burden } = waiting.menu;
+        if (data.type === "menu-preview" && !birth && !burden && !(equipment?.selection >= 0)) return;
         if ((data.type === "menu-row" || data.type === "menu-preview") &&
             !rows.some((row) => row.index === data.code && row.enabled)) return;
         if (data.type === "menu-section" && !sections?.some((section) => section.id === data.code &&
