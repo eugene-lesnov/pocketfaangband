@@ -5974,20 +5974,29 @@ index e8fdf53..6c33f62 100644
  
  }
  
-@@ -289,6 +293,12 @@ static void make_bones(void)
+@@ -289,6 +293,21 @@ static void make_bones(void)
  	file_putf(fp, "%d\n", player->race->ridx);
  	file_putf(fp, "%d\n", player->class->cidx);
  
 +#ifdef __EMSCRIPTEN__
 +	if (get_check("Give your ghost a special message or description?")) {
-+		char kind = get_char("Add a message or description? ", "md", 2, 0);
++		struct menu *menu = menu_dynamic_new();
++		menu->title = "Add a message or description?";
++		menu->selections = "md";
++		menu->flags |= MN_CASELESS_TAGS;
++		menu->web_no_keyboard = true;
++		menu_dynamic_add(menu, "Message", 'm');
++		menu_dynamic_add(menu, "Description", 'd');
++		menu_layout(menu, &SCREEN_REGION);
++		int kind = menu_dynamic_select(menu);
++		menu_dynamic_free(menu);
 +		choice = kind == 'm' ? 1 : kind == 'd' ? 2 : 0;
 +	}
 +#else
  	/* Clear screen */
  	Term_clear();
  
-@@ -340,6 +350,8 @@ static void make_bones(void)
+@@ -340,6 +359,8 @@ static void make_bones(void)
  		}
  	}
  
@@ -5996,7 +6005,7 @@ index e8fdf53..6c33f62 100644
  	/* If requested, get the personalized string, and write it and
  	 * info on how it should be used in the bones file.  Otherwise,
  	 * indicate the absence of such a string. */
-@@ -356,8 +368,12 @@ static void make_bones(void)
+@@ -356,8 +377,12 @@ static void make_bones(void)
  
  	/* Close and save the Bones file */
  	file_close(fp);
@@ -6009,7 +6018,7 @@ index e8fdf53..6c33f62 100644
  /**
   * Display the winner crown
   */
-@@ -401,11 +417,64 @@ static void display_winner(void)
+@@ -401,11 +426,64 @@ static void display_winner(void)
  }
  
  
@@ -6074,7 +6083,7 @@ index e8fdf53..6c33f62 100644
  	char buf[1024];
  	char ftmp[80];
  
-@@ -430,6 +499,7 @@ static void death_file(const char *title, int row)
+@@ -430,6 +508,7 @@ static void death_file(const char *title, int row)
  		/* Flush messages */
  		event_signal(EVENT_MESSAGE_FLUSH);
  	}
@@ -6082,7 +6091,7 @@ index e8fdf53..6c33f62 100644
  }
  
  /**
-@@ -437,6 +507,13 @@ static void death_file(const char *title, int row)
+@@ -437,6 +516,13 @@ static void death_file(const char *title, int row)
   */
  static void death_info(const char *title, int row)
  {
@@ -6096,7 +6105,7 @@ index e8fdf53..6c33f62 100644
  	struct store *home = store_home(player);
  
  	screen_save();
-@@ -520,6 +597,7 @@ static void death_info(const char *title, int row)
+@@ -520,6 +606,7 @@ static void death_info(const char *title, int row)
  	}
  
  	screen_load();
@@ -6104,7 +6113,7 @@ index e8fdf53..6c33f62 100644
  }
  
  /**
-@@ -537,9 +615,28 @@ static void death_messages(const char *title, int row)
+@@ -537,9 +624,28 @@ static void death_messages(const char *title, int row)
   */
  static void death_scores(const char *title, int row)
  {
@@ -6133,7 +6142,7 @@ index e8fdf53..6c33f62 100644
  }
  
  /**
-@@ -550,6 +647,14 @@ static void death_examine(const char *title, int row)
+@@ -550,6 +656,14 @@ static void death_examine(const char *title, int row)
  	struct object *obj;
  	const char *q, *s;
  
@@ -6148,7 +6157,7 @@ index e8fdf53..6c33f62 100644
  	/* Get an item */
  	q = "Examine which item? ";
  	s = "You have nothing to examine.";
-@@ -586,6 +691,7 @@ static void death_spoilers(const char *title, int row)
+@@ -586,6 +700,7 @@ static void death_spoilers(const char *title, int row)
  	do_cmd_spoilers();
  }
  
@@ -6156,7 +6165,7 @@ index e8fdf53..6c33f62 100644
  /***
   * Menu command: start a new game
   */
-@@ -593,6 +699,7 @@ static void death_new_game(const char *title, int row)
+@@ -593,6 +708,7 @@ static void death_new_game(const char *title, int row)
  {
      play_again = get_check("Start a new game? ");
  }
@@ -6164,7 +6173,7 @@ index e8fdf53..6c33f62 100644
  
  /**
   * Menu structures for the death menu. Note that Quit must always be the
-@@ -600,31 +707,87 @@ static void death_new_game(const char *title, int row)
+@@ -600,31 +716,87 @@ static void death_new_game(const char *title, int row)
   */
  static menu_action death_actions[] =
  {
@@ -6255,7 +6264,7 @@ index e8fdf53..6c33f62 100644
  	/* Winner */
  	if (player->total_winner)
  	{
-@@ -633,6 +796,7 @@ void death_screen(void)
+@@ -633,6 +805,7 @@ void death_screen(void)
  
  	/* Tombstone/retiring */
  	display_exit_screen();
@@ -6263,7 +6272,7 @@ index e8fdf53..6c33f62 100644
  
  	/* Flush all input and output */
  	event_signal(EVENT_INPUT_FLUSH);
-@@ -643,6 +807,9 @@ void death_screen(void)
+@@ -643,6 +816,9 @@ void death_screen(void)
  			N_ELEMENTS(death_actions));
  
  	death_menu->flags = MN_CASELESS_TAGS;
@@ -6273,7 +6282,7 @@ index e8fdf53..6c33f62 100644
  
  	menu_layout(death_menu, &area);
  
-@@ -656,7 +823,15 @@ void death_screen(void)
+@@ -656,7 +832,15 @@ void death_screen(void)
  		}
  		else if (e.type == EVT_SELECT)
  		{
