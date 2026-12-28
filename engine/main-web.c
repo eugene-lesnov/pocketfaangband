@@ -1787,12 +1787,13 @@ EM_JS(void, web_merge_shortcut, (unsigned from, unsigned to), {
 });
 
 EM_JS(void, send_quick_actions, (bool commanding, int commanded_x, int commanded_y, bool magic,
-        bool can_steal, bool can_reshape, bool can_move_house, bool can_trap, bool has_breath), {
+        bool can_steal, bool can_reshape, bool can_move_house, bool can_trap, bool trap_limit_reached, bool has_breath), {
     Module['worldQuickActions'] = {
         commanding: !!commanding, magic: !!magic,
         commandedMonster: commanded_x >= 0 && commanded_y >= 0 ? { x: commanded_x, y: commanded_y } : undefined,
         canSteal: !!can_steal, canReshape: !!can_reshape, canMoveHouse: !!can_move_house,
-        canTrap: !!can_trap, hasBreath: !!has_breath, abilities: [], shortcuts: [],
+        canTrap: !!can_trap, trapLimitReached: !!trap_limit_reached,
+        hasBreath: !!has_breath, abilities: [], shortcuts: [],
     };
     if (!commanding && Module['shortcutMerges']) {
         Module['worldQuickActions'].merges = Module['shortcutMerges'];
@@ -2281,7 +2282,7 @@ static void publish_quick_actions(void)
         commanded_cell = overhead_cell(controlled->grid);
     send_quick_actions(player->timed[TMD_COMMAND] != 0, commanded_cell.x, commanded_cell.y,
         player->class->magic.total_spells > 0, player_has(player, PF_STEAL), can_change_shape(), can_move_house(),
-        player_has(player, PF_TRAP), dragon_breath_armour() != NULL);
+        player_has(player, PF_TRAP), player->num_traps >= monster_trap_limit(), dragon_breath_armour() != NULL);
     if (!player->timed[TMD_COMMAND]) {
         publish_abilities();
         publish_shortcuts();

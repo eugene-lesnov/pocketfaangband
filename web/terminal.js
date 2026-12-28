@@ -5131,6 +5131,12 @@ function shortcutCaption(binding) {
         binding.label.slice(binding.action.length + 1) : binding.label;
 }
 
+function abilityKeyHint(id) {
+    if (id === "specialty") return "S → l";
+    const command = id === "breathe" ? "activate" : "alter";
+    return commandKey(shortcutCommands.get(command), world.roguelike);
+}
+
 function commandShortcutReason(id) {
     const actions = world.quickActions;
     if (!actions) return "Unavailable";
@@ -5143,6 +5149,7 @@ function commandShortcutReason(id) {
     if (id === "specialty") return "No new specialties";
     if (id === "breathe") return actions.hasBreath ? "Breath recharging" : "No dragon breath";
     if (!actions.canTrap) return "Cannot set traps";
+    if (id === "set-trap" && actions.trapLimitReached) return "Trap limit reached";
     return id === "set-trap" ? "No suitable square" : "No trap to improve";
 }
 
@@ -5179,7 +5186,8 @@ function renderShortcut(element, { binding, pin }, index, available) {
     const label = document.createElement("span");
     label.textContent = shortcutCaption(choice ?? binding);
     element.replaceChildren(label);
-    if (!pinned && key) addMenuShortcut(element, key);
+    const hint = command && !key ? abilityKeyHint(binding) : key;
+    if (!pinned && hint) addMenuShortcut(element, hint);
     if (!pinned && !command && key) element.setAttribute("aria-description", `${action[1]}: ${key}`);
     if (reason) element.querySelector("kbd")?.classList.add("unavailable");
     if (detail) {
@@ -5491,10 +5499,9 @@ function renderShortcutCommands() {
                 ((id === "set-trap" || id === "improve-trap") && !world.quickActions.canTrap) ||
                 (id === "breathe" && !world.quickActions.hasBreath)) continue;
             const button = makeButton(command[1]);
-            if (command[0]) {
-                button.dataset.previewKey = commandKey(command, world.roguelike);
-                addMenuShortcut(button, button.dataset.previewKey);
-            }
+            const key = commandKey(command, world.roguelike);
+            if (key) button.dataset.previewKey = key;
+            addMenuShortcut(button, key ?? abilityKeyHint(id));
             button.className = "shortcut-choice";
             button.disabled = saved.has(id);
             if (button.disabled) button.append(addedMarker());
