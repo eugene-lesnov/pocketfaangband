@@ -214,6 +214,11 @@ a { color: var(--muted); font-size: 0.75rem; }
 
 .status { padding: 0.5rem var(--content-inset); font-size: 0.875rem; }
 .status.error, #shortcut-feedback.error, #update-status.error, #tiles-status.error { color: var(--alert); }
+main.licenses { --panel-gap: 0.625rem; height: auto; line-height: 1.55; overflow-wrap: anywhere; }
+.licenses h2 { text-align: start; color: var(--text); }
+.licenses p + p { margin-top: 0.75rem; }
+.licenses a { font-size: inherit; color: var(--accent); text-underline-offset: 0.2em; }
+.licenses > a { display: grid; place-items: center; min-height: 44px; }
 #launch { display: grid; gap: 0.75rem; padding: 1rem; line-height: 1.45; }
 #launch strong { color: var(--text); font-size: 1.125rem; }
 #save-status:not(.error) { border-inline-start: 3px solid var(--accent); }
