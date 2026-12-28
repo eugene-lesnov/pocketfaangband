@@ -936,6 +936,13 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
     font-weight: 700;
     text-shadow: 0 0 0.3em currentColor;
 }
+@media (prefers-reduced-motion: no-preference) {
+    .splash-crown b { animation: silmaril 4s ease-in-out infinite; }
+    .splash-crown b + b { animation-delay: -2s; }
+    @keyframes silmaril {
+        50% { text-shadow: 0 0 0.125em currentColor, 0 0 0.75em currentColor; }
+    }
+}
 .white-glyph { color: var(--white-symbol); }
 .floor-glyph { color: var(--floor); }
 .torch-floor-glyph { color: var(--torch-floor); }
@@ -967,13 +974,17 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
     font: 1.0625rem/1.55 Georgia, serif;
     text-wrap: balance;
 }
-#splash-screen nav { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+#splash-screen nav { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.75rem; }
 #splash-screen a { display: grid; align-items: center; min-height: 44px; font-size: 0.875rem; }
-@media (max-height: 700px) {
+@media (max-height: 680px) {
     #splash-screen, .splash-content { gap: 0.5rem; }
-    #splash-screen { padding-block: 0.5rem; }
-    #splash-screen nav { row-gap: 0; }
+    #splash-screen { padding: 0.625rem; }
     .splash-crown { font-size: min(5.25cqi, 1.8dvh); }
+    #update-status:empty { display: none; }
+    #splash-screen h3 { font-size: 1.5rem; }
+    #splash-screen blockquote { font-size: 0.9375rem; line-height: 1.4; }
+    #splash-screen nav { column-gap: 0.5rem; }
+    #splash-screen a { font-size: 0.75rem; }
 }
 .intro .view-bar { min-height: 0; padding-block: 0; }
 .intro #terminal-keys :is(#cancel-key, #keyboard-toggle) { display: none !important; }
