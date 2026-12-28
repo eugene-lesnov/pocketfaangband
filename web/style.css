@@ -2819,9 +2819,57 @@ main.trading > .view:has(> #menu-screen:not([hidden])) {
 }
 .search-results .menu-rows h3 { background: var(--panel); }
 .knowledge-count { color: var(--accent); font-variant-numeric: tabular-nums; }
+.knowledge-stats .menu-summary { color: var(--text); font-variant-numeric: tabular-nums; }
+.knowledge-stats .menu-rows button > span:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.knowledge-stats .menu-rows small { flex: none; font-variant-numeric: tabular-nums; }
 h2 > .visible-list-symbol,
 .knowledge-stats .menu-rows .visible-list-symbol,
 .menu-rows:has(> h3) .visible-list-symbol { font-size: 1.25rem; }
+.menu-rows button:has(> .lighting-variants) {
+    grid-template-columns: minmax(0, 1fr) clamp(10rem, 46%, 13rem);
+    padding-block: 0.25rem;
+}
+.menu-rows .opens-page:has(> .lighting-variants) {
+    position: relative;
+    padding-inline-end: 1.75rem;
+}
+.menu-rows .opens-page:has(> .lighting-variants)::after { position: absolute; inset-inline-end: 0.5rem; }
+.lighting-variants {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+    color: var(--muted);
+    font: 500 0.75rem/1.3 system-ui, sans-serif;
+}
+.lighting-variants > span {
+    display: grid;
+    justify-items: center;
+    gap: 0.125rem;
+    padding-block: 0.125rem;
+}
+.menu-rows .lighting-variants .visible-list-symbol {
+    font: 1.25rem/1.25 var(--mono);
+    white-space: pre;
+}
+.knowledge-card .lighting-variants {
+    margin-block-end: 0.75rem;
+    font-size: 0.875rem;
+}
+.knowledge-card .lighting-variants .visible-list-symbol { font-size: 1.75rem; }
+@media (max-width: 22rem) {
+    .menu-rows button:has(> .lighting-variants) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-auto-flow: row;
+        gap: 0.25rem;
+    }
+}
+.unique-menu .menu-items { flex: 1; }
+.unique-menu .menu-sections { order: 1; border-top: var(--list-divider); }
 :is(.equipment-browser, .knowledge-stores) summary { border-radius: var(--control-radius); }
 .knowledge-stores summary { min-height: 44px; align-content: center; padding-inline: var(--content-inset); }
 .knowledge-stores button { width: 100%; margin-block-start: 0.25rem; }

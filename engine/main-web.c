@@ -868,6 +868,11 @@ struct keypress web_show_details(textblock *tb, const char *header, int browse_k
     return show_details(tb, header, browse_key, 0, 0, obj);
 }
 
+void web_show_monster_lore(textblock *tb, const char *name, uint8_t attr, wchar_t symbol)
+{
+    show_details(tb, name, 0, attr, symbol, NULL);
+}
+
 EMSCRIPTEN_KEEPALIVE void web_list_details(int race, int object)
 {
     textblock *tb;
@@ -1163,10 +1168,11 @@ EM_JS(void, web_add_search_property, (const char *name, const char *value, const
         text: UTF8ToString(text) });
 });
 
-EM_JS(void, web_show_search_rows, (void), {
+EM_JS(void, web_show_search_rows, (int section, int entry), {
     const menu = Module['inputMenu'];
     menu.search = true;
     menu.rows = Module['knowledgeSearch'].rows;
+    menu.cursor = menu.rows.findIndex(row => row.section === section && row.entry === entry && row.enabled);
 });
 
 EM_JS(int, web_search_target, (int index, int *entry), {
@@ -1182,6 +1188,22 @@ EM_JS(void, web_end_search, (void), {
 
 EM_JS(void, web_set_menu_title, (const char *title), {
     Module['inputMenu'].title = UTF8ToString(title);
+});
+
+EM_JS(void, web_set_menu_summary, (const char *summary, int count), {
+    const menu = Module['inputMenu'];
+    menu.summary = UTF8ToString(summary);
+    menu.entryCount = count;
+});
+
+EM_JS(void, web_set_row_count, (int count), {
+    Module['inputMenu'].rows.at(-1).entryCount = count;
+});
+
+EM_JS(void, web_set_unique_filter, (int current), {
+    const menu = Module['inputMenu'];
+    menu.uniqueFilter = current;
+    menu.sections = ["All", "Alive", "Dead"].map((label, id) => ({ id, label, active: id === current }));
 });
 
 EM_JS(void, web_set_menu_selection_title, (const char *title), {
@@ -1500,6 +1522,25 @@ EM_JS(void, web_set_row_group, (const char *name, bool collapsible), {
 void web_set_row_symbol(int attr, wchar_t symbol)
 {
     publish_menu_symbol(attr, symbol, web_search_entry == WEB_SEARCH_COLLECT ? "search" : "row", NULL);
+}
+
+void web_set_lighting(int oid, bool trap, bool card)
+{
+    static const struct {
+        enum grid_light_level level;
+        const char *label;
+    } lights[] = {
+        { LIGHTING_DARK, "dark" }, { LIGHTING_LIT, "lit" },
+        { LIGHTING_TORCH, "torch" }, { LIGHTING_LOS, "LOS" }
+    };
+    const char *destination = card ? "card" : web_search_entry == WEB_SEARCH_COLLECT ? "search" : "row";
+    int index = trap ? trap_info[oid].tidx : f_info[oid].fidx;
+    for (size_t i = 0; i < N_ELEMENTS(lights); ++i) {
+        enum grid_light_level level = lights[i].level;
+        int attr = trap ? trap_x_attr[level][index] : feat_x_attr[level][index];
+        wchar_t symbol = trap ? trap_x_char[level][index] : feat_x_char[level][index];
+        publish_menu_symbol(attr, symbol, destination, lights[i].label);
+    }
 }
 
 void web_set_menu_card(const struct menu *menu)
