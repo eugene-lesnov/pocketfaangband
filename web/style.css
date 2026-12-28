@@ -449,6 +449,7 @@ main:has(#character-panel:not([hidden])) #hud-character-level { color: var(--lev
 #hud-stats thead { font-size: 0.8125rem; }
 #hud-stats .stat-base { color: var(--text); font-weight: 400; }
 #hud-experience .character-rows {
+    gap: var(--row-inset);
     margin-top: 0.75rem;
     display: flex;
     justify-content: space-between;
@@ -2410,7 +2411,7 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     text-align: start;
     overflow-wrap: anywhere;
 }
-#outcome-summary { margin: 0.5rem; }
+#outcome-summary { margin: 0.5rem; container-type: inline-size; }
 #outcome-summary[data-kind="dead"] #outcome-cause, #results-file-status.error { color: var(--alert); }
 #outcome-cause { margin-top: 0.625rem; color: inherit; overflow-wrap: anywhere; }
 #outcome-banner:has(#outcome-art:not([hidden])) {
@@ -2420,6 +2421,7 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
     margin: 0 auto 0.5rem;
 }
 #outcome-art {
+    text-rendering: geometricPrecision;
     margin: 0;
     font: min(1rem, 2.55cqi)/1.08 var(--mono);
     font-variant-ligatures: none;
