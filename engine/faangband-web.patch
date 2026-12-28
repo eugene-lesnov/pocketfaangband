@@ -2603,7 +2603,7 @@ index b4725ac..e140451 100644
  extern void player_generate(struct player *p, const struct player_race *r,
                              const struct player_class *c, bool old_history);
 diff --git a/src/player-calcs.c b/src/player-calcs.c
-index 9a92a4d..a1ab3d7 100644
+index 9a92a4d..c847f51 100644
 --- a/src/player-calcs.c
 +++ b/src/player-calcs.c
 @@ -1329,6 +1329,32 @@ void calc_inventory(struct player *p)
@@ -2787,7 +2787,20 @@ index 9a92a4d..a1ab3d7 100644
  			int cutoff = 29 + MIN(weapon->weight / 50, 8);
  			if (state->stat_ind[STAT_STR] < cutoff) {
  				state->shield_on_back = true;
-@@ -3008,7 +3051,7 @@ void update_stuff(struct player *p)
+@@ -2991,8 +3034,12 @@ void update_stuff(struct player *p)
+ 	}
+ 
+ 	if (p->upkeep->update & (PU_TORCH)) {
++		int old_light = p->state.cur_light;
+ 		p->upkeep->update &= ~(PU_TORCH);
+ 		calc_light(p, &p->state, true);
++		if (p->state.cur_light != old_light) {
++			p->upkeep->update |= PU_UPDATE_VIEW | PU_MONSTERS;
++		}
+ 	}
+ 
+ 	if (p->upkeep->update & (PU_HP)) {
+@@ -3008,7 +3055,7 @@ void update_stuff(struct player *p)
  	if (p->upkeep->update & (PU_SPELLS)) {
  		p->upkeep->update &= ~(PU_SPELLS);
  		if (p->class->magic.total_spells > 0) {
