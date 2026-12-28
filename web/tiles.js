@@ -1,7 +1,6 @@
 export const graphicsModes = new Map([
     [0, { label: "ASCII" }],
     [1, { label: "Original Tiles", file: "original-tiles.png", size: 8 }],
-    [2, { label: "Adam Bolt's tiles", file: "adam-bolt.png", size: 16 }],
     [3, { label: "David Gervais' tiles", file: "gervais.png", size: 32 }],
 ]);
 

@@ -78,8 +78,8 @@ else
         ':(glob)src/*.c' ':(glob)src/*.h' src/Makefile.src src/Makefile.inc ':!src/main-*.c' ':!src/snd-sdl.c' \
         ':(glob)lib/gamedata/*.txt' ':(glob)lib/customize/*.prf' \
         ':(glob)lib/ghost/bone.*' ':(glob)lib/screens/*.txt' ':(glob)lib/help/*.txt' lib/tiles/list.txt \
-        ':(glob)lib/tiles/'{old,adam-bolt,gervais}'/*.prf' \
-        lib/tiles/{old/8x8,adam-bolt/16x16,gervais/32x32}.png docs/{copying,command,option,playing}.rst \
+        ':(glob)lib/tiles/'{old,gervais}'/*.prf' \
+        lib/tiles/{old/8x8,gervais/32x32}.png docs/{copying,command,option,playing}.rst \
         | tar -xf - -C "$source_dir/faangband"
 
     (
@@ -132,9 +132,8 @@ cp "$source_dir/emscripten/compiler-rt-LICENSE.TXT" site/compiler-rt-license.txt
 cd -- "$source_dir/faangband"
 cp "$source_dir/engine/main-web.c" src/main-web.c
 cp docs/copying.rst "$build_dir/site/faangband-copying.txt"
-sed -i '/^name:4:/,$d' lib/tiles/list.txt
+sed -i '/^name:2:/,/^$/d; /^name:4:/,$d' lib/tiles/list.txt
 mv lib/tiles/old/8x8.png "$build_dir/site/original-tiles.png"
-mv lib/tiles/adam-bolt/16x16.png "$build_dir/site/adam-bolt.png"
 mv lib/tiles/gervais/32x32.png "$build_dir/site/gervais.png"
 
 object_list=$(make -s --no-print-directory -f src/Makefile.src -f - pocketfaangband_objects <<'MAKE'
