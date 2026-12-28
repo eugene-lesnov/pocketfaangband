@@ -1098,13 +1098,14 @@ const resultNumber = new Intl.NumberFormat("en");
 const resultDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 const outcomeTitles = { dead: "Character died", retired: "Character retired", victory: "Victory summary" };
 
-function renderOutcome({ kind, name, race, className, level, place, exp, gold, cause, timestamp, epilogue, art }) {
+function renderOutcome({ kind, name, race, className, level, place, exp, gold, cause, timestamp, savedAt, epilogue, art }) {
     const identity = `${race} ${className} · Level ${level}`;
     if (mode === "victory") {
         victoryName.textContent = name;
         victoryClass.textContent = identity;
         return;
     }
+    outcomeSummary.dataset.kind = kind;
     outcomeArt.hidden = !art;
     renderDescription(outcomeArt, art ?? "");
     outcomeName.textContent = epilogue ? `${name} the Magnificent` : name;
@@ -1116,11 +1117,11 @@ function renderOutcome({ kind, name, race, className, level, place, exp, gold, c
         { label: "Experience", value: resultNumber.format(exp) },
         { label: "Gold", value: resultNumber.format(gold) },
     ]));
-    outcomeDate.hidden = !timestamp;
-    if (timestamp) {
-        const date = new Date(timestamp * 1000);
+    outcomeDate.hidden = !timestamp && !savedAt;
+    if (!outcomeDate.hidden) {
+        const date = new Date((timestamp || savedAt) * 1000);
         outcomeDate.dateTime = date.toISOString();
-        outcomeDate.textContent = resultDate.format(date);
+        outcomeDate.textContent = timestamp ? resultDate.format(date) : `File modified ${resultDate.format(date)}`;
     }
 }
 
@@ -4399,7 +4400,8 @@ function renderBirthStats(stats, changed) {
 }
 
 function saveSlotLabel(row) {
-    return row.name.replace(/^Use /, "");
+    return row.name.replace(/^Use /, "").replace(/^(Slot \d+ · )(\d+)(?= game turns?: )/,
+        (_, slot, turns) => slot + resultNumber.format(Number(turns)));
 }
 
 function focusSelectedSave() {
