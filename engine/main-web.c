@@ -257,6 +257,7 @@ EM_JS(void, mark_explore_stop_message, (void), {
     if (message && !Module['exploreStop'].message) {
         /* The journal needs the same entry to distinguish identical messages. */
         Module['exploreStop'].message = message;
+        message.exploreStop = true;
     }
 });
 
@@ -279,12 +280,53 @@ void web_note_damage(int damage)
     damage_sequence++;
 }
 
+EM_JS(void, web_begin_command, (void), {
+    Module['commandStart'] = Module['journalCount'] || 0;
+});
+
+EM_JS(void, web_commit_turn, (void), {
+    if (Module['turnStart'] !== Module['commandStart']) {
+        Module['turnStart'] = Module['commandStart'];
+        Module['journalChanged'] = true;
+    }
+});
+
 EM_JS(void, append_action_message, (const char *message, int type, const char *color, bool notice, bool recovery, bool attack, bool warning), {
     const entries = Module['actionMessages'];
     const text = UTF8ToString(message);
     const previous = entries.at(-1);
-    if (previous?.text === text && previous.type === type) previous.count++;
-    else entries.push({ text, type, count: 1, color: UTF8ToString(color), notice: !!notice, recovery: !!recovery, attack: !!attack, warning: !!warning });
+    Module['journalChanged'] = true;
+    if (previous?.text === text && previous.type === type && previous.id > (Module['commandStart'] || 0)) {
+        previous.count++;
+        return;
+    }
+    const id = (Module['journalCount'] || 0) + 1;
+    Module['journalCount'] = id;
+    const entry = { id, text, type, count: 1, color: UTF8ToString(color), notice: !!notice,
+        recovery: !!recovery, attack: !!attack, warning: !!warning };
+    entries.push(entry);
+    if (!Module['recentMessages']) Module['recentMessages'] = [];
+    const recent = Module['recentMessages'];
+    const last = recent.at(-1);
+    if (last?.text === text && last.type === type) {
+        entry.previousCount = (last.previousCount || 0) + last.count;
+        if (Module['exploreStop']?.message === last) {
+            Module['exploreStop'].message = entry;
+            entry.exploreStop = true;
+        }
+        recent.pop();
+    }
+    recent.push(entry);
+    const recentLimit = 30;
+    if (recent.length > recentLimit) {
+        const start = Module['turnStart'] || 0;
+        const keep = new Set(recent.slice(-recentLimit));
+        for (const key of ["warning", "incomingHit", "recovery", "attack", "exploreStop"]) {
+            keep.add(recent.findLast(item => item.id > start && item[key]));
+        }
+        keep.add(recent.find(item => item.id > start && item.text === "You have won the game!"));
+        Module['recentMessages'] = recent.filter(item => keep.has(item));
+    }
 });
 
 bool web_capture_action_message(const char *message, int type)
@@ -3270,7 +3312,11 @@ EM_JS(bool, take_interrupt, (bool exploring), {
 });
 
 EM_JS(void, publish_command_state, (const char *text, bool exploring, bool running, bool pathfinding), {
-    Module['setCommandState'](UTF8ToString(text), !!exploring, !!running, !!pathfinding);
+    const journal = Module['journalChanged'] ? {
+        recentMessages: Module['recentMessages'], turnStart: Module['turnStart'] || 0
+    } : undefined;
+    Module['setCommandState'](UTF8ToString(text), !!exploring, !!running, !!pathfinding, journal);
+    Module['journalChanged'] = false;
 });
 
 static const char *web_command_state(void)
@@ -3419,7 +3465,12 @@ EM_JS(void, request_input, (const char *mode, int x, int y, int width, int heigh
     }
     if (verb) context.verb = UTF8ToString(verb);
     if (playing && modeName !== "more") context.actionMessages = Module['actionMessages'];
-    if (modeName === "command") context.exploreStop = Module['exploreStop'];
+    if (modeName === "command") {
+        context.exploreStop = Module['exploreStop'];
+        context.recentMessages = Module['recentMessages'];
+        context.turnStart = Module['turnStart'] || 0;
+        Module['journalChanged'] = false;
+    }
     if (!playing) Module['exploreStop'] = undefined;
     if (new_messages) {
         if (modeName === "more") context.pausedMessages = Module['actionMessages'];
