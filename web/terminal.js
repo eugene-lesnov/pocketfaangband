@@ -3097,7 +3097,7 @@ function controlsHelp() {
             "The key beside an item or spell shows its base command. For example, r starts Read a scroll. Tap the shortcut to read that specific scroll.",
             "Tap Add & pin to add a pinned shortcut. You can also add shortcuts from an item's details or a spell's description.",
             "Tap ⋯ beside a shortcut or hold the shortcut to show its actions. Pin up to two shortcuts. They follow the list order.",
-            "With a shortcut pinned, swipe left or right across either row of game controls to switch between basic actions and pinned shortcuts. The four buttons on the right stay in place.",
+            "With a shortcut pinned, swipe left or right across either row of game controls to switch between basic actions and pinned shortcuts. Shortcuts, Actions, Repeat and Explore stay in place.",
             "Use ↑ or ↓ to move a shortcut within its group. Tap the trash icon to remove it or Undo to restore it. Changes are saved automatically."],
         ["Targeting & looking",
             "Tap a monster or use ‹ and › to target it. Use Details to inspect it.",
@@ -3120,7 +3120,7 @@ function controlsHelp() {
             "Tap a menu row to select it. The current selection is highlighted. Dimmed actions are unavailable. A right arrow opens another page. Tap ⋯ for item actions.",
             "Use the up and down arrows in a panel heading to expand or collapse it. Item and spell pickers, visible lists and map details remember their size."],
         ["Interface settings",
-            `Open Menu → Controls to choose the side for map buttons. Adjust Run swipe radius to change how far you drag to start running. Tap Reset to restore ${defaultRunDistance} px.`,
+            `Open Menu → Controls to choose which side shows the map buttons and quick actions. Choosing Right moves Actions and Shortcuts to the left. Adjust Run swipe radius to change how far you drag to start running. Tap Reset to restore ${defaultRunDistance} px.`,
             "Use Theme to change the interface colors and Tiles to switch between ASCII and graphical tiles."],
         ["Saves & transfers",
             "Choose Menu → Save and quit before transferring a character. In Save slots, use Export save beside the character to save a copy.",
@@ -5613,7 +5613,7 @@ function renderActionsPanel() {
     if (openPanel === "controls" || openPanel === "theme") {
         const theme = openPanel === "theme";
         const label = document.createElement("h3");
-        label.textContent = theme ? "Appearance" : "Map buttons";
+        label.textContent = theme ? "Appearance" : "Map buttons and quick actions";
         const choices = document.createElement("div");
         choices.className = "setting-choices";
         choices.setAttribute("role", "group");
