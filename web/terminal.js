@@ -3798,7 +3798,6 @@ function handleWorkerMessage({ data }) {
             if (returningPanel) {
                 openPanel = returningPanel.panel;
                 panelTrigger = openMenu;
-                renderActionsPanel();
             }
             deletingSave = false;
             launch.hidden = true;
@@ -3810,7 +3809,7 @@ function handleWorkerMessage({ data }) {
             if (context.resultsList) renderResultsList(context.resultsList);
             if (context.resultsFile) renderResultFile(context.resultsFile);
             if (mode === "command" && world) renderQuickActions(world);
-            if (shortcutGroups.has(openPanel)) renderActionsPanel();
+            if (returningPanel || shortcutGroups.has(openPanel)) renderActionsPanel();
             if (mode === "character" || mode === "birth-review") renderCharacter();
             if (changed && isTextEntry(mode)) {
                 views.terminal.viewport.scrollTo(0, 0);
@@ -5137,13 +5136,22 @@ function abilityKeyHint(id) {
     return commandKey(shortcutCommands.get(command), world.roguelike);
 }
 
+function commandUnavailableReason(command) {
+    const key = command?.[0];
+    const actions = world?.quickActions;
+    if (key === stealCommand[0] && !actions?.canSteal) return "Cannot steal";
+    if ((key === spellCommands.cast[0] || key === spellCommands.study[0] || key === spellCommands.browse[0]) &&
+        !actions?.magic) return "No magic for this class";
+    return "";
+}
+
 function commandShortcutReason(id) {
     const actions = world.quickActions;
     if (!actions) return "Unavailable";
     if (id === "shape" && !actions.canReshape) return "Cannot change shape";
-    if (id === "steal" && !actions.canSteal) return "Cannot steal";
     if (id === "house" && !actions.canMoveHouse) return "Visit another town";
-    if (shortcutCommands.get(id)?.[0] !== null) return "";
+    const command = shortcutCommands.get(id);
+    if (command?.[0] !== null) return commandUnavailableReason(command);
     if (!context.worldView) return "Map unavailable";
     if (actions.abilities.some(action => action.id === id)) return "";
     if (id === "specialty") return "No new specialties";
@@ -5490,14 +5498,17 @@ function renderShortcutCommands() {
     const saved = new Set(shortcutEntries().map(entry => entry.binding));
     const buttons = [];
     for (const [title, entries] of shortcutCommandGroups) {
+        const commands = entries.filter(([id]) => {
+            if (id === "set-trap" || id === "improve-trap") return world.quickActions.canTrap;
+            if (id === "breathe") return world.quickActions.hasBreath;
+            return !shortcutCommands.get(id)[0] || !commandShortcutReason(id);
+        });
+        if (!commands.length) continue;
         const heading = document.createElement("h3");
         heading.textContent = title;
         buttons.push(heading);
-        for (const [id] of entries) {
+        for (const [id] of commands) {
             const command = shortcutCommands.get(id);
-            if ((command[0] && commandShortcutReason(id)) ||
-                ((id === "set-trap" || id === "improve-trap") && !world.quickActions.canTrap) ||
-                (id === "breathe" && !world.quickActions.hasBreath)) continue;
             const button = makeButton(command[1]);
             const key = commandKey(command, world.roguelike);
             if (key) button.dataset.previewKey = key;
@@ -5808,7 +5819,7 @@ function renderActionsPanel() {
                 saveExitButton("Q", "Retire character and quit", "retire"))
         );
     } else if (openPanel === "commands") {
-        const commands = extraCommands.filter(command => command !== stealCommand || world?.quickActions?.canSteal);
+        const commands = extraCommands.filter(command => !commandUnavailableReason(command));
         if (world?.quickActions?.canReshape) commands.push(shapeCommand);
         if (world?.quickActions?.canMoveHouse) commands.push(houseCommand);
         commands.push(["Enter", "All FAangband commands"]);
