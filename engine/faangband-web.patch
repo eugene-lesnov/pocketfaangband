@@ -1161,7 +1161,7 @@ index b79386f..a53fcc6 100644
 +	msg("This is day %d. The time is %s.", (int)(turn / (10L * z_info->day_length)) + 1, time);
  }
 diff --git a/src/cmd-obj.c b/src/cmd-obj.c
-index 33ba820..b4f2cd1 100644
+index 33ba820..7182847 100644
 --- a/src/cmd-obj.c
 +++ b/src/cmd-obj.c
 @@ -40,6 +40,9 @@
@@ -1174,6 +1174,15 @@ index 33ba820..b4f2cd1 100644
  
  /**
   * ------------------------------------------------------------------------
+@@ -166,7 +169,7 @@ void do_cmd_uninscribe(struct command *cmd)
+ 			/* Choice */ USE_EQUIP | USE_INVEN | USE_QUIVER | USE_FLOOR) != CMD_OK)
+ 		return;
+ 
+-	obj->note = 0;
++	object_set_inscription(obj, NULL);
+ 	msg("Inscription removed.");
+ 
+ 	player->upkeep->notice |= (PN_COMBINE | PN_IGNORE);
 @@ -182,7 +185,7 @@ void do_cmd_inscribe(struct command *cmd)
  	const char *str;
  
@@ -1188,7 +1197,7 @@ index 33ba820..b4f2cd1 100644
  		return;
  
 -	obj->note = quark_add(str);
-+	obj->note = str[0] ? quark_add(str) : 0;
++	object_set_inscription(obj, str);
  
  	player->upkeep->notice |= (PN_COMBINE | PN_IGNORE);
  	player->upkeep->redraw |= (PR_INVEN | PR_EQUIP);
@@ -12964,3 +12973,91 @@ index e544a13..947628e 100644
  		event_signal_message(EVENT_INITSTATUS, 0, "No monster lore file found");
  	}
  	return PARSE_ERROR_NONE;
+diff --git a/src/obj-ignore.c b/src/obj-ignore.c
+index 56df75e..30304a5 100644
+--- a/src/obj-ignore.c
++++ b/src/obj-ignore.c
+@@ -28,6 +28,9 @@
+ #include "obj-util.h"
+ #include "object.h"
+ #include "player-calcs.h"
++#ifdef __EMSCRIPTEN__
++#include "ui-input.h"
++#endif
+ 
+ 
+ typedef struct
+@@ -164,6 +167,16 @@ void ignore_birth_init(void)
+  * ------------------------------------------------------------------------ */
+ 
+ 
++void object_set_inscription(struct object *obj, const char *text)
++{
++	quark_t note = text && text[0] ? quark_add(text) : 0;
++	if (obj->note == note) return;
++	obj->note = note;
++#ifdef __EMSCRIPTEN__
++	web_mark_checkpoint_dirty();
++#endif
++}
++
+ /**
+  * Make or extend a rune autoinscription
+  */
+@@ -182,7 +195,7 @@ static void rune_add_autoinscription(struct object *obj, int i)
+ 	my_strcat(current_note, quark_str(rune_note(i)), sizeof(current_note));
+ 
+ 	/* Add the inscription */
+-	obj->note = quark_add(current_note);
++	object_set_inscription(obj, current_note);
+ }
+ 
+ /**
+@@ -251,7 +264,7 @@ int apply_autoinscription(struct player *p, struct object *obj)
+ 			&& streq(quark_str(obj->note),
+ 			quark_str(obj->kind->note_unaware)) && (!note
+ 			|| !streq(quark_str(obj->note), note)))
+-		obj->note = 0;
++		object_set_inscription(obj, NULL);
+ 
+ 	/* Make rune autoinscription go first, for now */
+ 	runes_autoinscribe(p, obj);
+@@ -275,10 +288,7 @@ int apply_autoinscription(struct player *p, struct object *obj)
+ 	/* Get an object description */
+ 	object_desc(o_name, sizeof(o_name), obj, ODESC_PREFIX | ODESC_FULL, p);
+ 
+-	if (note[0] != 0)
+-		obj->note = quark_add(note);
+-	else
+-		obj->note = 0;
++	object_set_inscription(obj, note);
+ 
+ 	msg("You autoinscribe %s.", o_name);
+ 
+@@ -647,12 +657,12 @@ void ignore_drop(struct player *p)
+ 					const char *inscription = quark_str(obj->note);
+ 
+ 					if (inscription == NULL) {
+-						obj->note = quark_add("!d");
++						object_set_inscription(obj, "!d");
+ 					} else {
+ 						char buffer[1024];
+ 						my_strcpy(buffer, inscription, sizeof(buffer));
+ 						my_strcat(buffer, "!d", sizeof(buffer));
+-						obj->note = quark_add(buffer);
++						object_set_inscription(obj, buffer);
+ 					}
+ 
+ 					continue;
+diff --git a/src/obj-ignore.h b/src/obj-ignore.h
+index 142afb6..ee57b9d 100644
+--- a/src/obj-ignore.h
++++ b/src/obj-ignore.h
+@@ -88,6 +88,7 @@ extern bool **ego_ignore_types;
+ 
+ /* obj-ignore.c */
+ void ignore_birth_init(void);
++void object_set_inscription(struct object *obj, const char *text);
+ void rune_autoinscribe(struct player *p, int i);
+ const char *get_autoinscription(struct object_kind *kind, bool aware);
+ int apply_autoinscription(struct player *p, struct object *obj);
