@@ -1787,12 +1787,12 @@ EM_JS(void, web_merge_shortcut, (unsigned from, unsigned to), {
 });
 
 EM_JS(void, send_quick_actions, (bool commanding, int commanded_x, int commanded_y, bool magic,
-        bool can_steal, bool can_reshape, bool can_move_house), {
+        bool can_steal, bool can_reshape, bool can_move_house, bool can_trap, bool has_breath), {
     Module['worldQuickActions'] = {
         commanding: !!commanding, magic: !!magic,
         commandedMonster: commanded_x >= 0 && commanded_y >= 0 ? { x: commanded_x, y: commanded_y } : undefined,
         canSteal: !!can_steal, canReshape: !!can_reshape, canMoveHouse: !!can_move_house,
-        shortcuts: [],
+        canTrap: !!can_trap, hasBreath: !!has_breath, abilities: [], shortcuts: [],
     };
     if (!commanding && Module['shortcutMerges']) {
         Module['worldQuickActions'].merges = Module['shortcutMerges'];
@@ -2271,6 +2271,8 @@ static bool can_move_house(void)
     return player->place != player->home && level_topography(player->place) == TOP_TOWN;
 }
 
+static void publish_abilities(void);
+
 static void publish_quick_actions(void)
 {
     const struct monster *controlled = player->timed[TMD_COMMAND] ? get_commanded_monster() : NULL;
@@ -2278,8 +2280,12 @@ static void publish_quick_actions(void)
     if (controlled && monster_is_obvious(controlled) && !player->timed[TMD_IMAGE])
         commanded_cell = overhead_cell(controlled->grid);
     send_quick_actions(player->timed[TMD_COMMAND] != 0, commanded_cell.x, commanded_cell.y,
-        player->class->magic.total_spells > 0, player_has(player, PF_STEAL), can_change_shape(), can_move_house());
-    if (!player->timed[TMD_COMMAND]) publish_shortcuts();
+        player->class->magic.total_spells > 0, player_has(player, PF_STEAL), can_change_shape(), can_move_house(),
+        player_has(player, PF_TRAP), dragon_breath_armour() != NULL);
+    if (!player->timed[TMD_COMMAND]) {
+        publish_abilities();
+        publish_shortcuts();
+    }
 }
 
 EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, const char *hp_color,
@@ -2780,6 +2786,15 @@ static bool has_fire_target(void)
     return available;
 }
 
+static unsigned ability_actions(void)
+{
+    unsigned actions = 0;
+    if (player->upkeep->new_specialties > 0) actions |= 1U << MAP_LEARN_SPECIALTY;
+    struct object *armour = dragon_breath_armour();
+    if (armour && obj_can_activate(armour)) actions |= 1U << MAP_BREATHE;
+    return actions;
+}
+
 static unsigned player_map_actions(struct loc grid, int object_count)
 {
     struct chunk *known = player->cave;
@@ -2809,13 +2824,62 @@ static unsigned player_map_actions(struct loc grid, int object_count)
         actions |= 1U << MAP_TUNNEL;
     if (player_can_study(player, false) && has_action_item(obj_can_study, USE_INVEN | USE_FLOOR))
         actions |= 1U << MAP_STUDY;
-    if (player->upkeep->new_specialties > 0) actions |= 1U << MAP_LEARN_SPECIALTY;
-    struct object *armour = dragon_breath_armour();
-    if (armour && obj_can_activate(armour)) actions |= 1U << MAP_BREATHE;
+    actions |= ability_actions();
     if (can_change_shape()) actions |= 1U << MAP_CHANGE_SHAPE;
     if (can_move_house()) actions |= 1U << MAP_MOVE_HOUSE;
     if (can_cast_at_target()) actions |= 1U << MAP_CAST;
     return actions;
+}
+
+static unsigned trap_actions(struct loc grid)
+{
+    struct chunk *known = player->cave;
+    unsigned actions = 0;
+    if (player->timed[TMD_BLIND] || player->timed[TMD_CONFUSED] || no_light(player)) return actions;
+    if (square_isbasicmonstertrap(known, grid)) {
+        actions |= 1U << MAP_IMPROVE_TRAP;
+    } else if (player_has(player, PF_TRAP) && square_player_trap_allowed(known, grid) &&
+            !square_isdiggable(known, grid) && !square_iscloseddoor(known, grid) &&
+            player->num_traps < monster_trap_limit()) {
+        actions |= 1U << MAP_SET_TRAP;
+    }
+    return actions;
+}
+
+EM_JS(void, add_ability_target, (const char *id, int code, const char *label, int x, int y, int direction), {
+    const abilities = Module['worldQuickActions'].abilities;
+    let action = abilities.find(entry => entry.code === code);
+    if (!action) {
+        action = { id: UTF8ToString(id), code, label: UTF8ToString(label), targets: [] };
+        abilities.push(action);
+    }
+    action.targets.push({ x, y, direction });
+});
+
+static void publish_abilities(void)
+{
+    struct loc here = overhead_cell(player->grid);
+    unsigned enabled = ability_actions();
+    if (enabled & (1U << MAP_LEARN_SPECIALTY))
+        add_ability_target("specialty", MAP_LEARN_SPECIALTY, map_action_labels[MAP_LEARN_SPECIALTY], here.x, here.y, 0);
+    if (enabled & (1U << MAP_BREATHE))
+        add_ability_target("breathe", MAP_BREATHE, map_action_labels[MAP_BREATHE], here.x, here.y, 0);
+
+    if (!player_has(player, PF_TRAP) || player->timed[TMD_IMAGE]) return;
+    const term *map = angband_term[WEB_MAP_TERM];
+    for (int dir = DIR_SW; dir <= DIR_NE; dir++) {
+        if (dir == DIR_TARGET) continue;
+        struct loc grid = next_grid(player->grid, dir);
+        struct loc cell = overhead_cell(grid);
+        if (cell.x < 0 || cell.x >= map->wid || cell.y < 0 || cell.y >= map->hgt ||
+                !square_in_bounds_fully(cave, grid) || !square_isknown(player->cave, grid) ||
+                obvious_map_monster(grid)) continue;
+        unsigned actions = trap_actions(grid);
+        if (actions & (1U << MAP_SET_TRAP))
+            add_ability_target("set-trap", MAP_SET_TRAP, map_action_labels[MAP_SET_TRAP], cell.x, cell.y, dir);
+        if (actions & (1U << MAP_IMPROVE_TRAP))
+            add_ability_target("improve-trap", MAP_IMPROVE_TRAP, map_action_labels[MAP_IMPROVE_TRAP], cell.x, cell.y, dir);
+    }
 }
 
 static unsigned nearby_map_actions(struct loc grid, struct object *const *objects, int object_count)
@@ -2839,15 +2903,7 @@ static unsigned nearby_map_actions(struct loc grid, struct object *const *object
     if ((square_isdisarmabletrap(known, grid) || square_ismonstertrap(known, grid)) &&
             !(actions & (1U << MAP_DISARM_CHEST)))
         actions |= 1U << MAP_DISARM;
-    if (player->timed[TMD_BLIND] || player->timed[TMD_CONFUSED] || no_light(player)) return actions;
-    if (square_isbasicmonstertrap(known, grid)) {
-        actions |= 1U << MAP_IMPROVE_TRAP;
-    } else if (player_has(player, PF_TRAP) && square_player_trap_allowed(known, grid) &&
-            !square_isdiggable(known, grid) && !square_iscloseddoor(known, grid) &&
-            player->num_traps < monster_trap_limit()) {
-        actions |= 1U << MAP_SET_TRAP;
-    }
-    return actions;
+    return actions | trap_actions(grid);
 }
 
 struct map_action_cell {

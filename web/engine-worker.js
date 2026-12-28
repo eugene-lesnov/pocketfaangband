@@ -139,7 +139,8 @@ self.addEventListener("message", ({ data }) => {
             if (waiting.mode !== "command" || !waiting.context.worldView) return;
             const selected = waiting.context.mapCell;
             if (data.type === "map-action") {
-                const action = selected?.actions?.find(({ code }) => code === data.code);
+                const actions = data.ability ? waiting.quickActions?.abilities : selected?.actions;
+                const action = actions?.find(({ code }) => code === data.code);
                 if (!action) return;
                 if (action.targets) {
                     if (!action.targets.some(({ x, y }) => x === data.x && y === data.y)) return;

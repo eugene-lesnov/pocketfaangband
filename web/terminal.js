@@ -425,8 +425,14 @@ const extraCommands = [
 const shortcutCommandGroups = [
     ["Combat", [
         ["fire-nearest", fireNearestCommand], ["fire", fireCommand], ["throw", throwCommand],
-        ["cast", spellCommands.cast], ["steal", stealCommand, "Steal"], ["target", "*", "Target"],
+        ["cast", spellCommands.cast], ["target", "*", "Target"],
         ["closest", ["'", "Target closest monster"], "Target closest"],
+    ]],
+    ["Abilities", [
+        ["abilities", "S", "Abilities"], ["specialty", [null, "Learn specialty"]],
+        ["shape", shapeCommand, "Change shape"], ["steal", stealCommand, "Steal"],
+        ["set-trap", [null, "Set trap"]], ["improve-trap", [null, "Improve trap"]],
+        ["breathe", [null, "Breathe"]],
     ]],
     ["Movement", [
         ["run", runCommand], ["rest", restCommand, "Rest"], ["explore", "p", "Explore"],
@@ -454,12 +460,12 @@ const shortcutCommandGroups = [
         ["look", spellCommands.look], ["monsters", visibleListCommands[0]], ["items", visibleListCommands[1]],
         ["map", "M", "Map"], ["identify", "/", "Identify symbol"], ["character", ["C", "Character"], "Character"],
         ["knowledge", ["~", "Knowledge"], "Knowledge"], ["messages", ["Ctrl+P", "Message recall"], "Messages"],
-        ["abilities", "S", "Abilities"], ["time", "#", "Time"],
+        ["time", "#", "Time"],
     ]],
     ["Other", [
         ["repeat", repeatCommand, "Repeat"], ["ignore", ["k", "Ignore an item", "Ctrl+D"], "Ignore"],
         ["toggle-ignore", "K", "Toggle ignoring"], ["inscribe", ["{", "Inscribe an object"], "Inscribe"],
-        ["shape", shapeCommand, "Change shape"], ["house", houseCommand, "Move house"],
+        ["house", houseCommand, "Move house"],
         ["uninscribe", ["}", "Uninscribe an object"], "Uninscribe"], ["notes", ":", "Take notes"],
     ]],
 ];
@@ -4182,7 +4188,7 @@ function sendInput(input) {
         centerPending = true;
         updateView();
     }
-    if (context.mapCell) {
+    if (context.mapCell || mapDirectionAction) {
         context = { ...context, mapCell: undefined };
         mapDirectionAction = undefined;
         draw();
@@ -4650,18 +4656,28 @@ main.addEventListener("click", (event) => {
                 openPanel || pinnedShortcuts.hidden)) return;
         const binding = shortcutEntries()[button.dataset.shortcut]?.binding;
         if (!binding) return;
-        if (button.getAttribute("aria-disabled") === "true") {
+        const reason = commandShortcutReason(binding);
+        if (reason || button.getAttribute("aria-disabled") === "true") {
+            const notice = reason ? shortcutCaption(binding) + " · " + reason : button.title;
             if (fromList) {
-                showShortcutFeedback(button.title);
+                showShortcutFeedback(notice);
                 return;
             }
-            shortcutNotice = button.title;
+            shortcutNotice = notice;
             updatePrompt();
             clearTimeout(shortcutNoticeTimer);
             shortcutNoticeTimer = setTimeout(() => {
                 shortcutNotice = undefined;
                 updatePrompt();
             }, 3000);
+            return;
+        }
+        if (button.dataset.input === "ability") {
+            const ability = world.quickActions.abilities.find(action => action.id === binding);
+            if (!ability) return;
+            if (fromList) showPanel();
+            if (event.detail) shortcutTap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+            startMapAction(ability, fromList ? openShortcuts : button);
             return;
         }
         if (binding === "character") {
@@ -4732,14 +4748,7 @@ main.addEventListener("click", (event) => {
     if (input.type === "map-action") {
         const action = context.mapCell?.actions?.find(({ code }) => code === input.code);
         if (!action || request === undefined) return;
-        if (action.targets?.length > 1) {
-            mapDirectionAction = action;
-            updateControls();
-            draw();
-            cancelTarget.focus({ preventScroll: true });
-        } else {
-            sendMapAction(action, action.targets?.[0]);
-        }
+        startMapAction(action);
         return;
     }
     if (input.type === "menu-row" && menu?.birth) {
@@ -4838,8 +4847,19 @@ function renderMapActions(state) {
     mapActionFooter.replaceChildren(...footer);
 }
 
+function startMapAction(action, trigger) {
+    if (action.targets?.length > 1) {
+        mapDirectionAction = { ...action, trigger };
+        updateControls();
+        draw();
+        cancelTarget.focus({ preventScroll: true });
+    } else {
+        sendMapAction(action, action.targets?.[0]);
+    }
+}
+
 function sendMapAction(action, target) {
-    sendInput({ type: "map-action", code: action.code, x: target?.x, y: target?.y });
+    sendInput({ type: "map-action", code: action.code, ability: !!action.id, x: target?.x, y: target?.y });
 }
 
 function chooseMapDirection(direction) {
@@ -4849,7 +4869,7 @@ function chooseMapDirection(direction) {
 
 function dismissMapActions() {
     const code = mapDirectionAction?.code;
-    const returnFocus = mapDirectionAction ? mapCellActions.querySelector(`[data-value="${code}"]`) :
+    const returnFocus = mapDirectionAction ? mapDirectionAction.trigger ?? mapCellActions.querySelector(`[data-value="${code}"]`) :
         context.mapCell?.here ? heroActions : views.map.viewport;
     if (mapDirectionAction) mapDirectionAction = undefined;
     else {
@@ -5111,13 +5131,28 @@ function shortcutCaption(binding) {
         binding.label.slice(binding.action.length + 1) : binding.label;
 }
 
+function commandShortcutReason(id) {
+    const actions = world.quickActions;
+    if (!actions) return "Unavailable";
+    if (id === "shape" && !actions.canReshape) return "Cannot change shape";
+    if (id === "steal" && !actions.canSteal) return "Cannot steal";
+    if (id === "house" && !actions.canMoveHouse) return "Visit another town";
+    if (shortcutCommands.get(id)?.[0] !== null) return "";
+    if (!context.worldView) return "Map unavailable";
+    if (actions.abilities.some(action => action.id === id)) return "";
+    if (id === "specialty") return "No new specialties";
+    if (id === "breathe") return actions.hasBreath ? "Breath recharging" : "No dragon breath";
+    if (!actions.canTrap) return "Cannot set traps";
+    return id === "set-trap" ? "No suitable square" : "No trap to improve";
+}
+
 function renderShortcut(element, { binding, pin }, index, available) {
     const command = shortcutCommands.get(binding);
     const action = command ?? shortcutCommands.get(shortcutGroups.get(binding.action));
     const key = action && commandKey(action, world.roguelike);
     const choice = available ? available.get(binding.id) :
         world.quickActions?.shortcuts.find(entry => entry.id === binding.id);
-    const reason = command ? "" : choice?.reason ?? binding.missing;
+    const reason = command ? commandShortcutReason(binding) : choice?.reason ?? binding.missing;
     const name = command ? command[1] : choice?.label ?? binding.label;
     const lowMana = choice?.mana > world.sp;
     const lethalDamage = choice?.maxDamage > world.hp;
@@ -5128,14 +5163,14 @@ function renderShortcut(element, { binding, pin }, index, available) {
     const pinned = pinnedShortcuts.contains(element);
     element.dataset.shortcut = index;
     element.setAttribute("aria-disabled", String(!!reason));
-    if (command) {
+    if (command && key) {
         element.dataset.key = key;
         delete element.dataset.input;
         delete element.dataset.value;
     } else {
         delete element.dataset.key;
-        element.dataset.input = "shortcut";
-        element.dataset.value = binding.id;
+        element.dataset.input = command ? "ability" : "shortcut";
+        element.dataset.value = command ? binding : binding.id;
     }
     const title = [pin ? "Pinned" : "", name, detail].filter(Boolean).join(" · ");
     if (pinned && element.title === title && !choice?.maxDamage) return;
@@ -5451,13 +5486,15 @@ function renderShortcutCommands() {
         heading.textContent = title;
         buttons.push(heading);
         for (const [id] of entries) {
-            if ((id === "steal" && !world.quickActions.canSteal) ||
-                (id === "shape" && !world.quickActions.canReshape) ||
-                (id === "house" && !world.quickActions.canMoveHouse)) continue;
             const command = shortcutCommands.get(id);
+            if ((command[0] && commandShortcutReason(id)) ||
+                ((id === "set-trap" || id === "improve-trap") && !world.quickActions.canTrap) ||
+                (id === "breathe" && !world.quickActions.hasBreath)) continue;
             const button = makeButton(command[1]);
-            button.dataset.previewKey = commandKey(command, world.roguelike);
-            addMenuShortcut(button, button.dataset.previewKey);
+            if (command[0]) {
+                button.dataset.previewKey = commandKey(command, world.roguelike);
+                addMenuShortcut(button, button.dataset.previewKey);
+            }
             button.className = "shortcut-choice";
             button.disabled = saved.has(id);
             if (button.disabled) button.append(addedMarker());
