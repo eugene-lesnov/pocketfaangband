@@ -916,17 +916,15 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
     overscroll-behavior: contain;
 }
 .splash-content > * { flex: none; }
-.splash-crown {
+.splash-art {
     margin: auto 0 0;
-    color: var(--wall);
-    font: 500 min(1.125rem, 4cqi, 2.2dvh)/1.08 var(--mono);
-    font-variant-ligatures: none;
-    text-align: left;
+    width: min(80cqi, 32dvh, 20rem);
+    height: auto;
 }
-.splash-crown b { color: var(--accent); }
-.splash-crown .city { color: var(--white-symbol); }
-.splash-crown .trees { color: var(--hp-color); }
-.splash-crown .river { color: var(--sp-color); }
+:root[data-theme="light"] .splash-art use:last-child {
+    stroke: var(--text);
+    stroke-width: 2;
+}
 .white-glyph { color: var(--white-symbol); }
 .floor-glyph { color: var(--floor); }
 .torch-floor-glyph { color: var(--torch-floor); }
@@ -963,7 +961,7 @@ main.choosing .view:not(:has(:is(#message-row, #message-pause, #save-status):not
 @media (max-height: 680px) {
     #splash-screen, .splash-content { gap: 0.5rem; }
     #splash-screen { padding: 0.625rem; }
-    .splash-crown { font-size: min(4cqi, 1.8dvh); }
+    .splash-art { width: min(72cqi, 28dvh); }
     #update-status:empty { display: none; }
     #splash-screen h3 { font-size: 1.5rem; }
     #splash-screen blockquote { font-size: 0.9375rem; line-height: 1.4; }
