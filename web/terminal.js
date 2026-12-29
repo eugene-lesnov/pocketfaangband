@@ -5187,9 +5187,12 @@ function chooseMapDirection(direction) {
     if (target) sendMapAction(mapDirectionAction, target);
 }
 
+function mapActionButton(action) {
+    return mapCellActions.querySelector(`[data-input="map-action"][data-value="${action.code}"]`);
+}
+
 function dismissMapActions() {
-    const code = mapDirectionAction?.code;
-    const returnFocus = mapDirectionAction ? mapDirectionAction.trigger ?? mapCellActions.querySelector(`[data-value="${code}"]`) :
+    const returnFocus = mapDirectionAction ? mapDirectionAction.trigger ?? mapActionButton(mapDirectionAction) :
         context.mapCell?.here ? heroActions : views.map.viewport;
     if (mapDirectionAction) mapDirectionAction = undefined;
     else {
@@ -8100,13 +8103,14 @@ document.addEventListener("keydown", (event) => {
         }
         return;
     }
-    const exitKey = context.mapCell?.here && ["<", ">"].includes(event.key);
-    if (!mapCellActions.hidden && !mapDirectionAction && (exitKey || event.key === "/")) {
+    if (!mapCellActions.hidden && !mapDirectionAction && mapLists.hidden && context.mapCell?.actions) {
+        const exitKey = context.mapCell.here && ["<", ">"].includes(event.key);
         const key = keyCode(event.key);
-        const action = context.mapCell.actions.find(action => action.key === key);
-        if (action || exitKey) {
+        const matches = context.mapCell.actions.filter(action => key && action.key === key && !action.keySequence);
+        const action = matches.length === 1 ? matches[0] : undefined;
+        if (exitKey || action?.targets || (action && event.key === "/")) {
             event.preventDefault();
-            if (action && !event.repeat) sendMapAction(action);
+            if (action && !event.repeat) mapActionButton(action)?.click();
             return;
         }
     }
