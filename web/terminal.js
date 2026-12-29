@@ -559,6 +559,7 @@ let menu;
 let menuCursor;
 const birthScroll = new Map();
 const knowledgePositions = new Map();
+let referenceRows;
 let openPanel;
 let shortcutTools;
 let shortcutUndo;
@@ -624,6 +625,7 @@ let inspectionExpanded = false;
 let inspectingChoice = false;
 let inventoryView;
 let allUseItems;
+let allUniques;
 const promptModes = new Set(["confirm", "key", "quantity", "option-number", "rest", "retire"]);
 let renderedList;
 let graphicsRestored = false;
@@ -1384,7 +1386,7 @@ function renderResultsList({ title, sections }) {
     }
     if (cards.length === 1) cards[0].open = true;
     resultsList.replaceChildren(...nodes);
-    if (comparisonPosition && context.resultsList.action && cards.length) {
+    if (comparisonPosition && context.resultsList?.action && cards.length) {
         cards.forEach((card, index) => {
             card.open = comparisonPosition.open[index];
         });
@@ -3669,6 +3671,9 @@ function handleWorkerMessage({ data }) {
                 }
             } else allUseItems = undefined;
             const returningToSlots = showingScores && data.mode === "save-slots";
+            if (mode === "save-slots" && data.mode === "save-slots") {
+                data.context.scorePreview ??= context.scorePreview;
+            }
             showingScores = mode === "save-slots" && data.mode === "results-list";
             if (showingScores) slotsScroll = pageList.scrollArea.scrollTop;
             else if (returningToSlots) scoresScroll = resultsList.scrollTop;
@@ -3678,6 +3683,9 @@ function handleWorkerMessage({ data }) {
             clearPendingInput();
             const wasChoosing = isChoosing();
             const wasInventory = !!menu?.burden;
+            if (data.menu?.sections && data.menu.id === menu?.id) {
+                data.context.sectionPreviews ??= context.sectionPreviews;
+            }
             if (wasInventory) {
                 inventoryView = {
                     section: menu.sections.find((section) => section.active)?.id,
@@ -3702,9 +3710,11 @@ function handleWorkerMessage({ data }) {
                 const input = !section.active ? { type: "menu-section", code: section.id } :
                     row && data.menu.cursor !== row.index ? { type: "menu-preview", code: row.index } : undefined;
                 if (input) {
+                    if (input.type === "menu-preview") inventoryView.previews = data.context.sectionPreviews;
                     worker.postMessage({ ...input, request: data.request, mouseAvailable: finePointer.matches });
                     break;
                 }
+                data.context.sectionPreviews ??= inventoryView.previews;
             }
             const returningToTarget = ["aim", "target"].includes(data.mode) && !!context.mapDetail;
             const returningToStock = data.menu?.store && !data.menu.choice &&
@@ -3741,6 +3751,7 @@ function handleWorkerMessage({ data }) {
             if (enteringBirthList) birthCard.open = !!restoreBirth && savedBirth.open;
             if (data.mode === "command" || data.mode === "save-slots") {
                 knowledgePositions.clear();
+                referenceRows = allUniques = undefined;
             } else if (isKnowledgeTab(menu) && !pageList.sections.hidden) {
                 knowledgePositions.set(menu.title, pageList.items.scrollTop);
             }
@@ -3798,6 +3809,7 @@ function handleWorkerMessage({ data }) {
                     updateControls();
                 }, 500) : undefined;
             }
+            resetSectionSlide();
             mode = data.mode;
             if (changed && keyboardOpen) {
                 keyboardLayer = 0;
@@ -3835,6 +3847,7 @@ function handleWorkerMessage({ data }) {
                     data.menu.optionValue = menu.optionValue;
                 }
             }
+            if (data.menu?.uniqueFilter === 0) allUniques = data.menu.rows;
             menu = data.menu;
             if (returningPanel) {
                 openPanel = returningPanel.panel;
@@ -4532,10 +4545,30 @@ let sectionSwipe;
 let controlGesture;
 let shortcutTap;
 let suppressPointerClick = false;
+const activeTabSelector = '[aria-pressed="true"], [aria-selected="true"]';
+
+function swipeTabs(target) {
+    if (!mapTabs.hidden && mapTabs.contains(target)) return mapTabs;
+    if (!characterTabs.hidden) {
+        const content = showingScores ? resultsList : pageList.screen;
+        if (characterTabs.contains(target) || content.contains(target)) return characterTabs;
+    }
+    if (!characterPanel.hidden && (hudTabs.contains(target) || hudDetails.contains(target))) return hudTabs;
+    const { screen, sections, description } = activeList;
+    if (!screen.hidden && !sections.hidden && (screen.contains(target) || description.contains(target)) &&
+        !target.closest("input, textarea")) return sections;
+}
+
+function cancelSectionSwipe() {
+    if (!sectionSwipe) return;
+    resetSectionSlide();
+    sectionSwipe = buttonPress = undefined;
+    suppressPointerClick = true;
+}
+
 document.addEventListener("pointerdown", (event) => {
     cancelControlGesture();
-    if (sectionSwipe && !event.isPrimary) buttonPress = undefined;
-    sectionSwipe = undefined;
+    cancelSectionSwipe();
     monsterTap = undefined;
     if (!event.isPrimary) return;
     suppressPointerClick = false;
@@ -4651,11 +4684,11 @@ main.addEventListener("pointerdown", (event) => {
     const button = event.target.closest("button");
     buttonPress = button ? { button, request, pointer: event.pointerId } : undefined;
     if (event.pointerType === "touch" && request !== undefined) {
-        const tabs = !characterTabs.hidden ? characterTabs : pageList.sections;
-        const content = showingScores ? resultsList : pageList.screen;
-        if ((tabs === characterTabs || isKnowledgeTab(menu)) && !tabs.hidden &&
-            (tabs.contains(event.target) || content.contains(event.target))) {
-            sectionSwipe = { tabs, pointer: event.pointerId, request, x: event.clientX, y: event.clientY };
+        const tabs = swipeTabs(event.target);
+        const active = tabs?.querySelector(activeTabSelector);
+        if (active) {
+            resetSectionSlide();
+            sectionSwipe = { tabs, active, pointer: event.pointerId, request, x: event.clientX, y: event.clientY };
         }
     }
     const swipe = controlRow.classList.contains("has-pins") && controlRow.contains(event.target) &&
@@ -4714,29 +4747,206 @@ function moveControlGesture(event) {
     }
 }
 
-mainView.addEventListener("pointerup", event => {
+let sectionSlide;
+
+function previewMenuItems(next) {
+    const id = Number(next.dataset.value);
+    const preview = document.querySelector("#menu-list-template").content.cloneNode(true);
+    const items = preview.querySelector(".menu-items");
+    const rows = preview.querySelector(".menu-rows");
+    const empty = preview.querySelector(".menu-empty");
+    let entries = context.sectionPreviews?.[id];
+    let top = 0;
+    if (menu.equipment) {
+        const equipment = { ...menu.equipment, properties: Boolean(id), restore: true };
+        renderEquipment({ equipment, rows: entries }, { rows, items, empty,
+            summary: preview.querySelector(".menu-summary"), sections: preview.querySelector(".menu-sections") });
+        top = equipmentPositions.get(equipmentPage(equipment))?.top ?? 0;
+    } else {
+        const knowledge = next.dataset.input === "knowledge-section";
+        if (knowledge) {
+            if (!id) entries = referenceRows;
+            top = knowledgePositions.get(id ? "Home" : "Knowledge") ?? 0;
+        } else if (menu.useItems !== undefined) {
+            entries = allUseItems?.filter(row => !id || row.category === id);
+        } else if (menu.uniqueFilter !== undefined) {
+            entries = allUniques?.filter(row => !id || row.detail === next.textContent);
+        }
+        const noHome = knowledge && id && !entries;
+        if (noHome) entries = [];
+        if (!entries) return;
+        empty.hidden = entries.length > 0;
+        empty.textContent = noHome ? "You have no home yet." : activeList.empty.textContent;
+        for (const row of entries) {
+            const button = makeMenuButton(row);
+            if (row.visual) button.prepend(menuSymbol(row.visual));
+            if (knowledge || row.opensPage || menu.entryCount !== undefined) button.classList.add("opens-page");
+            else if (menu.burden && row.enabled) button.classList.add("opens-actions");
+            if (knowledge && !row.enabled) {
+                const status = document.createElement("small");
+                status.textContent = "Unavailable";
+                button.append(status);
+            }
+            if (row.price) {
+                const price = document.createElement("span");
+                price.className = "price";
+                price.textContent = row.price;
+                button.append(price);
+            }
+            rows.append(button);
+        }
+    }
+    const { items: current, sections } = activeList;
+    let page = items;
+    if (menu.equipment) {
+        page = document.createElement("div");
+        page.className = "menu-screen scroll-menu-items";
+        page.append(preview.querySelector(".menu-summary"), items);
+        page.style.top = sections.offsetTop + sections.offsetHeight + "px";
+    } else {
+        page.style.top = current.offsetTop + "px";
+    }
+    page.classList.add("section-preview");
+    page.inert = true;
+    if (menu.uniqueFilter !== undefined) page.style.height = current.clientHeight + "px";
+    current.after(page);
+    items.scrollTop = top;
+    return page;
+}
+
+function resetSectionSlide() {
+    if (!sectionSlide) return;
+    const { tabs, animations, line, preview } = sectionSlide;
+    sectionSlide = undefined;
+    for (const animation of animations) animation?.cancel();
+    line.remove();
+    tabs.classList.remove("section-sliding");
+    if (preview?.classList.contains("section-preview")) preview.remove();
+    else if (preview) {
+        preview.classList.remove("section-neighbor");
+        if (tabs === characterTabs) {
+            preview.inert = false;
+            if (preview === pageList.screen) preview.classList.remove("save-slots", "scroll-menu-items");
+        }
+    }
+}
+
+function startSectionSlide(swipe, next) {
+    const { tabs, active } = swipe;
+    let current, preview;
+    if (tabs === hudTabs) {
+        current = document.getElementById(active.getAttribute("aria-controls"));
+        if (next) preview = document.getElementById(next.getAttribute("aria-controls"));
+    } else if (tabs === characterTabs) {
+        current = showingScores ? resultsList : pageList.screen;
+        if (next) {
+            preview = showingScores ? pageList.screen : resultsList;
+            if (showingScores) preview.classList.add("save-slots", "scroll-menu-items");
+            else if (context.scorePreview) renderResultsList(context.scorePreview);
+            preview.inert = true;
+        }
+    } else if (tabs !== mapTabs) {
+        current = activeList.items;
+        if (next) preview = previewMenuItems(next);
+    }
+    if (preview) {
+        preview.classList.add("section-neighbor");
+        if (preview === resultsList) resultsList.scrollTop = scoresScroll;
+        if (preview === pageList.screen) pageList.items.scrollTop = slotsScroll;
+    }
+    const from = active.getBoundingClientRect();
+    const to = next?.getBoundingClientRect() ?? from;
+    const line = document.createElement("div");
+    line.className = "section-indicator";
+    line.style.left = from.left + "px";
+    line.style.top = from.bottom - 3 + "px";
+    line.style.width = from.width + "px";
+    main.append(line);
+    tabs.classList.add("section-sliding");
+    const summary = menu?.equipment && !activeList.summary.hidden ? activeList.summary : null;
+    const animations = [current, preview, line, summary].map(element => {
+        if (!element) return;
+        const animation = element.animate([], { duration: 150, easing: "ease-out", fill: "both" });
+        animation.pause();
+        return animation;
+    });
+    sectionSlide = { tabs, next, preview, animations, line, from, to, width: (current ?? tabs).offsetWidth };
+}
+
+function slideSections(swipe, next, dx, released, change) {
+    if (!sectionSlide || sectionSlide.next !== next) {
+        resetSectionSlide();
+        startSectionSlide(swipe, next);
+    }
+    const slide = sectionSlide;
+    const { animations, width, from, to } = slide;
+    const direction = dx < 0 ? -1 : 1;
+    const offset = next ? direction * Math.min(Math.abs(dx), width) : Math.tanh(dx / 72) * 14;
+    const frame = x => ({
+        transform: `translateX(${x}px)`,
+        clipPath: `inset(0 ${Math.max(0, x)}px 0 ${Math.max(0, -x)}px)`,
+    });
+    const indicator = progress => ({
+        transform: `translate(${(to.left - from.left) * progress}px, ${(to.bottom - from.bottom) * progress}px) scaleX(${1 + (to.width / from.width - 1) * progress})`,
+    });
+    const end = change ? direction * width : 0;
+    for (const [index, animation] of animations.entries()) {
+        if (!animation) continue;
+        const start = index === 1 ? direction * width : 0;
+        animation.effect.setKeyframes(index === 2 ?
+            [indicator(Math.abs(offset) / width), indicator(Math.abs(end) / width)] :
+            [frame(offset - start), frame(end - start)]);
+        if (released) animation.play();
+    }
+    if (!released) return;
+    animations[2].onfinish = () => {
+        if (sectionSlide !== slide) return;
+        const valid = change && swipe.request === request && swipe.active.matches(activeTabSelector) &&
+            next.parentElement === swipe.tabs && !next.closest("[hidden], [inert]");
+        if (valid) next.click();
+        if (!valid || request !== undefined) resetSectionSlide();
+    };
+}
+
+function moveSectionSwipe(event) {
     const swipe = sectionSwipe;
     if (swipe?.pointer !== event.pointerId) return;
-    sectionSwipe = undefined;
     const dx = event.clientX - swipe.x;
     const dy = event.clientY - swipe.y;
-    if (Math.hypot(dx, dy) < 12) return;
+    const released = event.type === "pointerup";
+    if (released) sectionSwipe = undefined;
+    if (Math.hypot(dx, dy) <= 8 && !sectionSlide) return;
     buttonPress = undefined;
     suppressPointerClick = true;
-    if (swipe.request === request && Math.abs(dx) >= 32 && Math.abs(dx) >= 1.5 * Math.abs(dy)) {
-        swipe.tabs.children[dx < 0 ? 1 : 0]?.click();
+    swipe.horizontal = Math.abs(dx) >= 1.5 * Math.abs(dy);
+    const { tabs, active } = swipe;
+    if (swipe.request !== request || tabs !== swipeTabs(event.target) || tabs.closest("[inert]") ||
+        active.parentElement !== tabs || !active.matches(activeTabSelector)) {
+        resetSectionSlide();
+        return;
     }
-});
-mainView.addEventListener("lostpointercapture", event => {
-    if (sectionSwipe?.pointer === event.pointerId) sectionSwipe = undefined;
-});
+    const step = dx < 0 ? "nextElementSibling" : "previousElementSibling";
+    let next = active[step];
+    while (next && (next.hidden || next.disabled)) next = next[step];
+    const change = next && swipe.horizontal && Math.abs(dx) >= 32;
+    if (reducedMotion.matches || !swipe.horizontal) {
+        resetSectionSlide();
+        if (released && change) next.click();
+        return;
+    }
+    slideSections(swipe, next, dx, released, change);
+}
 
+main.addEventListener("pointermove", moveSectionSwipe);
+main.addEventListener("pointerup", moveSectionSwipe);
 main.addEventListener("pointermove", moveControlGesture);
 main.addEventListener("pointerup", moveControlGesture);
 main.addEventListener("lostpointercapture", (event) => {
+    if (sectionSwipe?.pointer === event.pointerId) cancelSectionSwipe();
     if (controlGesture?.pointer === event.pointerId) cancelControlGesture();
 });
 main.addEventListener("pointercancel", () => {
+    cancelSectionSwipe();
     cancelControlGesture();
     buttonPress = undefined;
 });
@@ -6358,7 +6568,7 @@ function equipmentCard(row, state) {
     return card;
 }
 
-function filterProperties(search, groups) {
+function filterProperties(search, groups, list = pageList) {
     const query = search.value.trim().toLowerCase();
     let matches = 0;
     for (const section of groups) {
@@ -6376,12 +6586,12 @@ function filterProperties(search, groups) {
             delete section.dataset.wasOpen;
         }
     }
-    pageList.empty.hidden = matches > 0;
-    pageList.items.scrollTop = 0;
+    list.empty.hidden = matches > 0;
+    list.items.scrollTop = 0;
 }
 
-function renderEquipment(state) {
-    const { summary, sections, rows, empty } = pageList;
+function renderEquipment(state, list = pageList) {
+    const { summary, sections, rows, empty } = list;
     const { selection, current, properties, restore, status } = state.equipment;
     const index = selection < 0;
     const page = equipmentPage(state.equipment);
@@ -6442,7 +6652,7 @@ function renderEquipment(state) {
         search.value = saved?.search ?? "";
         search.addEventListener("input", () => filterProperties(search, groups.values()));
         summary.append(search);
-        if (search.value) filterProperties(search, groups.values());
+        if (search.value) filterProperties(search, groups.values(), list);
     } else if (!index && properties) {
         const player = document.createElement("strong");
         player.textContent = "@ Player";
@@ -6555,6 +6765,7 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
     }
     if (knowledgeIndex && !query) {
         rows = rows.filter(row => row.group !== "Home" && (context.postmortem || row.name !== "Character history"));
+        referenceRows = rows;
         if (!state.search && !rows.some(row => row.index === menuCursor && row.enabled)) {
             menuCursor = rows.find(row => row.enabled)?.index;
         }
@@ -7616,7 +7827,7 @@ document.addEventListener("touchstart", (event) => {
 }, touchOptions);
 
 document.addEventListener("touchmove", (event) => {
-    if (controlGesture && event.cancelable) event.preventDefault();
+    if ((controlGesture || sectionSwipe?.horizontal) && event.cancelable) event.preventDefault();
     if (!multiTouch) return;
     if (event.cancelable) event.preventDefault();
     if (zoomDistance === undefined || event.touches.length !== 2) return;
