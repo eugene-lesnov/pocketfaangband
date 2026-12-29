@@ -1653,7 +1653,7 @@ function renderCharacter() {
     }
     if (sheet.history) {
         const heading = document.createElement("h3");
-        heading.textContent = "History";
+        heading.textContent = reviewing ? "History" : "Biography";
         progressPanel.append(heading);
         const history = document.createElement("p");
         history.className = "character-history";
@@ -3516,6 +3516,7 @@ function getViewTitle({ character, outcome }) {
     if (outcome) return outcomeTitles[context.outcome.kind];
 
     const resultTitle = context.resultsList?.title ?? context.resultsFile?.title;
+    if (resultTitle === "Player history") return "Character history";
     if (resultTitle !== undefined && resultTitle !== null) return resultTitle;
     if (mode === "overview" && context.region) return regionSelected ? context.region.place : world.place;
     if (mode === "splash") return "FAangband";
@@ -3598,6 +3599,16 @@ function handleWorkerMessage({ data }) {
                     break;
                 }
                 menuSection.closing = undefined;
+            }
+            if (menuSection?.knowledge && data.mode === "menu" && data.menu?.title === "Knowledge" && !data.menu.search) {
+                const row = data.menu.rows.find(row => row.name === menuSection.knowledge && row.enabled);
+                if (menuSection.entered || !row) {
+                    worker.postMessage({ type: "key", code: keyCode("Escape"), request: data.request });
+                } else {
+                    menuSection.entered = true;
+                    worker.postMessage({ type: "menu-row", code: row.index, request: data.request });
+                }
+                break;
             }
             let returningPanel, returningScroll;
             if (menuSection) {
@@ -4740,6 +4751,7 @@ main.addEventListener("click", (event) => {
     } else {
         input = { type: "key", code: controlled ? key.charCodeAt(0) & 31 : keyCode(key) };
     }
+    if (button.dataset.knowledge) input.code = keyCode("~");
     if (input.type === "key" && mode === "command" &&
             (playKeys.contains(button) || padActions.contains(button) || mapCellActions.contains(button) ||
                 actionsScreen.contains(button) || mapLists.contains(button))) {
@@ -4796,7 +4808,7 @@ main.addEventListener("click", (event) => {
     if (!sendInput(input)) return;
     if (button.hasAttribute("data-shortcut") && event.detail) shortcutTap = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     if (button.classList.contains("menu-link") || (openPanel === "commands" && key === "Enter")) {
-        menuSection = { panel: openPanel, key, scroll: actionsScreen.scrollTop, scrolls: new Map() };
+        menuSection = { panel: openPanel, key, knowledge: button.dataset.knowledge, scroll: actionsScreen.scrollTop, scrolls: new Map() };
     } else if (openPanel) {
         if (openPanel === "commands" || button.classList.contains("retire-action")) {
             commandOrigin = { panel: openPanel, key, scroll: actionsScreen.scrollTop, parent: menuView };
