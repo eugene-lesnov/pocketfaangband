@@ -2858,7 +2858,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     textScreen.setAttribute("aria-labelledby", textPrompt ? "picker-heading" : "view-title");
     textScreen.hidden = mode !== "text";
     if (textPrompt) main.classList.remove("text-entry", "inscribing");
-    knowledgeSearchToggle.hidden = choosing || !!openPanel || !isKnowledgeTab(menu);
+    knowledgeSearchToggle.hidden = choosing || !!openPanel || menu?.title !== "Knowledge";
     knowledgeSearch.hidden = knowledgeSearchToggle.hidden || !menu?.search;
     knowledgeClear.hidden = knowledgeSearch.hidden || !knowledgeSearch.value;
     knowledgeSearchToggle.setAttribute("aria-expanded", String(!knowledgeSearch.hidden));
@@ -3614,8 +3614,8 @@ function handleWorkerMessage({ data }) {
                 }
                 break;
             }
-            if (menu?.title === "Home" && data.menu?.title === "Knowledge" && !data.menu.search && menu.exitKey) {
-                worker.postMessage({ type: "key", code: keyCode(menu.exitKey), request: data.request });
+            if (menu?.title === "Home" && data.menu?.title === "Knowledge" && !data.menu.search && !menu.returnToReference) {
+                worker.postMessage({ type: "key", code: keyCode("Escape"), request: data.request });
                 break;
             }
             let returningPanel, returningScroll;
@@ -4212,11 +4212,7 @@ function sendInput(input) {
     if (request === undefined || saving || deletingSave || stopped || applyingUpdate || !messagePause.hidden ||
         monsterDialog.open) return false;
     if (context.quantity?.valid === false && input.type === "key" && input.code === keyCode("Enter")) return false;
-    if (menu?.title === "Home" && input.type === "key" &&
-        (input.code === keyCode("Escape") || input.code === keyCode("/"))) {
-        menu.exitKey = input.code === keyCode("/") ? "/" : "Escape";
-        input = { type: "key", code: keyCode("Escape") };
-    }
+    if (menu?.title === "Home" && input.type === "key" && input.code === keyCode("/")) return false;
     if (context.trade && input.type === "key") {
         if (input.code === keyCode("Enter") && !context.trade.amount) return false;
         if (context.trade.maximum <= 1 && ![keyCode("Enter"), keyCode("Escape")].includes(input.code)) return false;
@@ -4824,7 +4820,7 @@ main.addEventListener("click", (event) => {
             const home = menu.rows.find(row => row.group === "Home" && row.enabled);
             if (home) sendInput({ type: "menu-row", code: home.index });
         } else if (!input.code && menu.title === "Home") {
-            if (sendInput({ type: "key", code: keyCode("Escape") })) menu.exitKey = undefined;
+            if (sendInput({ type: "key", code: keyCode("Escape") })) menu.returnToReference = true;
         }
         return;
     }
