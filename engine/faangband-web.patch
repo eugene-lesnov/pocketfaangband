@@ -9002,6 +9002,14 @@ index 351d0bf..317ce4c 100644
  
  /**
   * Free all keymaps.
+diff --git a/src/ui-knowledge.h b/src/ui-knowledge.h
+--- a/src/ui-knowledge.h
++++ b/src/ui-knowledge.h
+@@ -23,3 +23,4 @@
+ #include "monster.h"
+
++void monster_symbol(const struct monster_race *race, uint8_t *attr, wchar_t *symbol);
+ void textui_browse_object_knowledge(const char *name, int row);
 diff --git a/src/ui-knowledge.c b/src/ui-knowledge.c
 index f62aa77..2e7719e 100644
 --- a/src/ui-knowledge.c
@@ -9252,7 +9260,7 @@ index f62aa77..2e7719e 100644
   */
  static int n_monster_group = 0;
  
-+static void monster_symbol(const struct monster_race *race, uint8_t *attr, wchar_t *symbol)
++void monster_symbol(const struct monster_race *race, uint8_t *attr, wchar_t *symbol)
 +{
 +	*attr = monster_x_attr[race->ridx];
 +	*symbol = monster_x_char[race->ridx];
