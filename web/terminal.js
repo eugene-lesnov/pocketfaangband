@@ -117,7 +117,6 @@ let slotsScroll = 0;
 let scoresScroll = 0;
 const knowledgeSearchToggle = document.querySelector("#knowledge-search-toggle");
 let knowledgeScroll = 0;
-let knowledgeHome = false;
 const knowledgePageSize = 60;
 const knowledgeLimits = new Map();
 const messageSearchToggle = document.querySelector("#message-search-toggle");
@@ -1877,6 +1876,10 @@ function menuPageId(state) {
         state.store?.name]);
 }
 
+function isKnowledgeTab(state) {
+    return state?.title === "Knowledge" || state?.title === "Home";
+}
+
 async function dismissMenu() {
     if (main.inert || request === undefined || !messagePause.hidden) return;
     const menuRequest = request;
@@ -2855,7 +2858,7 @@ function updateView(state = world, region = views.target.crop, returningToTarget
     textScreen.setAttribute("aria-labelledby", textPrompt ? "picker-heading" : "view-title");
     textScreen.hidden = mode !== "text";
     if (textPrompt) main.classList.remove("text-entry", "inscribing");
-    knowledgeSearchToggle.hidden = choosing || !!openPanel || menu?.title !== "Knowledge";
+    knowledgeSearchToggle.hidden = choosing || !!openPanel || !isKnowledgeTab(menu);
     knowledgeSearch.hidden = knowledgeSearchToggle.hidden || !menu?.search;
     knowledgeClear.hidden = knowledgeSearch.hidden || !knowledgeSearch.value;
     knowledgeSearchToggle.setAttribute("aria-expanded", String(!knowledgeSearch.hidden));
@@ -3611,6 +3614,10 @@ function handleWorkerMessage({ data }) {
                 }
                 break;
             }
+            if (menu?.title === "Home" && data.menu?.title === "Knowledge" && !data.menu.search && menu.exitKey) {
+                worker.postMessage({ type: "key", code: keyCode(menu.exitKey), request: data.request });
+                break;
+            }
             let returningPanel, returningScroll;
             if (menuSection) {
                 if (!data.playing || data.mode === "command" ||
@@ -3709,6 +3716,7 @@ function handleWorkerMessage({ data }) {
                 (wasChoosing || isShopStockChoice(menu) || !!menu?.store?.itemActions);
             inspectingChoice = detailsFromChoice && !data.context.mapDetail;
             const closingKnowledgeSearch = menu?.search && data.menu?.title === "Knowledge" && !data.menu.search;
+            const switchingKnowledgeTab = isKnowledgeTab(menu) && isKnowledgeTab(data.menu) && menu.title !== data.menu.title;
             if (menu?.summary && data.mode === "details") {
                 data.context.knowledgeScroll = pageList.scrollArea.scrollTop;
             }
@@ -3732,10 +3740,9 @@ function handleWorkerMessage({ data }) {
                 savedBirth.race === data.menu.birth.race;
             if (enteringBirthList) birthCard.open = !!restoreBirth && savedBirth.open;
             if (data.mode === "command" || data.mode === "save-slots") {
-                knowledgeHome = false;
                 knowledgePositions.clear();
-            } else if (menu?.title === "Knowledge" && !pageList.sections.hidden) {
-                knowledgePositions.set(knowledgeHome, pageList.items.scrollTop);
+            } else if (isKnowledgeTab(menu) && !pageList.sections.hidden) {
+                knowledgePositions.set(menu.title, pageList.items.scrollTop);
             }
             if (data.mode === "save-slots") {
                 birthScroll.clear();
@@ -3905,8 +3912,10 @@ function handleWorkerMessage({ data }) {
             } else if (menu?.search) {
                 const selected = pageList.rows.querySelector('[data-menu-cursor]');
                 (selected ?? knowledgeSearch).focus({ preventScroll: true });
-                pageList.scrollArea.scrollTop = pageList.sections.hidden ? knowledgeScroll : knowledgePositions.get(knowledgeHome) ?? 0;
+                pageList.scrollArea.scrollTop = pageList.sections.hidden ? knowledgeScroll : knowledgePositions.get(menu.title) ?? 0;
                 if (selected) scrollMenuRowIntoView(selected, pageList.scrollArea);
+            } else if (switchingKnowledgeTab) {
+                pageList.sections.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
             } else if (closingKnowledgeSearch) {
                 knowledgeSearchToggle.focus({ preventScroll: true });
             } else if (changed && menu?.card?.lighting) {
@@ -3971,8 +3980,8 @@ function handleWorkerMessage({ data }) {
             }
             if (returningPanel) {
                 restoreActionFocus(actionsScreen.querySelector(`[data-key="${returningPanel.key}"]`), returningPanel.scroll);
-            } else if (menu?.title === "Knowledge" && !menu.search && knowledgePositions.has(knowledgeHome)) {
-                pageList.items.scrollTop = knowledgePositions.get(knowledgeHome);
+            } else if (isKnowledgeTab(menu) && !menu.search && knowledgePositions.has(menu.title)) {
+                pageList.items.scrollTop = knowledgePositions.get(menu.title);
                 if (pageList.rows.contains(document.activeElement)) {
                     scrollMenuRowIntoView(document.activeElement, pageList.items);
                 }
@@ -4203,6 +4212,11 @@ function sendInput(input) {
     if (request === undefined || saving || deletingSave || stopped || applyingUpdate || !messagePause.hidden ||
         monsterDialog.open) return false;
     if (context.quantity?.valid === false && input.type === "key" && input.code === keyCode("Enter")) return false;
+    if (menu?.title === "Home" && input.type === "key" &&
+        (input.code === keyCode("Escape") || input.code === keyCode("/"))) {
+        menu.exitKey = input.code === keyCode("/") ? "/" : "Escape";
+        input = { type: "key", code: keyCode("Escape") };
+    }
     if (context.trade && input.type === "key") {
         if (input.code === keyCode("Enter") && !context.trade.amount) return false;
         if (context.trade.maximum <= 1 && ![keyCode("Enter"), keyCode("Escape")].includes(input.code)) return false;
@@ -4643,7 +4657,7 @@ main.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "touch" && request !== undefined) {
         const tabs = !characterTabs.hidden ? characterTabs : pageList.sections;
         const content = showingScores ? resultsList : pageList.screen;
-        if ((tabs === characterTabs || menu?.title === "Knowledge") && !tabs.hidden &&
+        if ((tabs === characterTabs || isKnowledgeTab(menu)) && !tabs.hidden &&
             (tabs.contains(event.target) || content.contains(event.target))) {
             sectionSwipe = { tabs, pointer: event.pointerId, request, x: event.clientX, y: event.clientY };
         }
@@ -4805,14 +4819,13 @@ main.addEventListener("click", (event) => {
         input.command = true;
     }
     if (input.type === "knowledge-section") {
-        if (request === undefined || menu?.title !== "Knowledge" || pageList.sections.hidden) return;
-        if (knowledgeHome === Boolean(input.code)) return;
-        knowledgePositions.set(knowledgeHome, pageList.items.scrollTop);
-        knowledgeHome = Boolean(input.code);
-        pageList.state = undefined;
-        renderMenu(menu);
-        pageList.items.scrollTop = knowledgePositions.get(knowledgeHome) ?? 0;
-        pageList.sections.children[input.code].focus({ preventScroll: true });
+        if (request === undefined || !isKnowledgeTab(menu) || pageList.sections.hidden) return;
+        if (input.code && menu.title === "Knowledge") {
+            const home = menu.rows.find(row => row.group === "Home" && row.enabled);
+            if (home) sendInput({ type: "menu-row", code: home.index });
+        } else if (!input.code && menu.title === "Home") {
+            if (sendInput({ type: "key", code: keyCode("Escape") })) menu.exitKey = undefined;
+        }
         return;
     }
     if (input.type === "delete-save") {
@@ -6511,9 +6524,10 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
     const query = state.search ? knowledgeSearch.value.trim().toLowerCase() : "";
     const results = query ? knowledgeResults(state.rows, query) : undefined;
     let rows = results?.visible ?? (state.search ? state.rows.filter(row => row.sectionOnly) : state.rows);
-    const home = knowledgeIndex && !query && rows.find(row => row.group);
-    menuSections.hidden = !home && (state.sections?.length ?? 0) <= 1;
-    menuSections.setAttribute("aria-label", home ? "Knowledge" :
+    const home = state.title === "Home";
+    const knowledgeTabs = isKnowledgeTab(state) && !query;
+    menuSections.hidden = !knowledgeTabs && (state.sections?.length ?? 0) <= 1;
+    menuSections.setAttribute("aria-label", knowledgeTabs ? "Knowledge" :
         state.uniqueFilter !== undefined ? "Filter uniques" : "Item lists");
     const opensPage = knowledgeIndex || state.entryCount !== undefined || state.store?.inspectOnly ||
         state.title === "Item ignoring setup" || state.title === "Identify symbol" ||
@@ -6521,20 +6535,20 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
         state.title === "Knowledge - shapes" || state.title === "Quality ignore menu" || state.title === "All FAangband commands";
     const commands = state.choice && !state.listChoice && !state.birth && !state.store &&
         state.optionValue === undefined && state.title !== "Screen dump";
-    menuScreen.classList.toggle("knowledge-index", knowledgeIndex);
+    menuScreen.classList.toggle("knowledge-index", isKnowledgeTab(state));
     menuScreen.classList.toggle("search-results", !!state.search);
     const scrollItems = !!state.search || saveSlots || !!state.store || !!state.summary || !!state.equipment || !menuSections.hidden;
     menuScreen.classList.toggle("scroll-menu-items", scrollItems);
     const scrollArea = scrollItems ? menuItems : menuScreen;
     activeList.scrollArea = scrollArea;
     menuCursor = state.cursor;
-    const sections = home ? [
-        { id: 0, label: "Reference", active: !knowledgeHome },
-        { id: 1, label: home.group, active: knowledgeHome },
+    const sections = knowledgeTabs ? [
+        { id: 0, label: "Reference", active: !home },
+        { id: 1, label: "Home", active: home },
     ] : state.sections ?? [];
     menuSections.replaceChildren(...sections.map((section) => {
-        const button = makeInput(home ? "knowledge-section" : "menu-section", section.id, section.label);
-        if (home) button.setAttribute("aria-controls", menuRows.id);
+        const button = makeInput(knowledgeTabs ? "knowledge-section" : "menu-section", section.id, section.label);
+        if (knowledgeTabs) button.setAttribute("aria-controls", menuRows.id);
         else button.disabled = (section.active && state.useItems === undefined) || section.enabled === false;
         button.setAttribute("aria-pressed", String(section.active));
         return button;
@@ -6543,11 +6557,8 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
         renderEquipment(state);
         return;
     }
-    if (knowledgeIndex && !query && !context.postmortem) {
-        rows = rows.filter(row => row.name !== "Character history");
-    }
-    if (home) {
-        rows = rows.filter(row => Boolean(row.group) === knowledgeHome);
+    if (knowledgeIndex && !query) {
+        rows = rows.filter(row => row.group !== "Home" && (context.postmortem || row.name !== "Character history"));
         if (!state.search && !rows.some(row => row.index === menuCursor && row.enabled)) {
             menuCursor = rows.find(row => row.enabled)?.index;
         }
@@ -6569,7 +6580,8 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
         menuSummary.hidden = false;
     }
     menuEmpty.hidden = rows.length > 0 || !!state.card;
-    menuEmpty.textContent = saveSlots ? "No saved games." : query ? "No matches." :
+    menuEmpty.textContent = home && !state.store ? "You have no home yet." :
+        saveSlots ? "No saved games." : query ? "No matches." :
         state.uniqueFilter !== undefined ? "No uniques match this filter." :
         state.useItems !== undefined ? "No items in this category." : "No items.";
     const focused = document.activeElement?.closest("button[data-input]");
@@ -6654,7 +6666,7 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
                 row.checked === undefined ? row.price : ""]
                 .filter(Boolean).join(", "));
         if (row.visual) button.prepend(menuSymbol(row.visual));
-        if (!home && group !== row.group) {
+        if (group !== row.group) {
             group = row.group;
             if (group) {
                 const heading = document.createElement("h3");
@@ -7062,14 +7074,14 @@ knowledgeSearch.addEventListener("input", filterKnowledge);
 
 function filterKnowledge() {
     if (!menu?.search) return;
-    if (!pageList.sections.hidden) knowledgePositions.set(knowledgeHome, pageList.items.scrollTop);
+    if (!pageList.sections.hidden) knowledgePositions.set(menu.title, pageList.items.scrollTop);
     knowledgeClear.hidden = !knowledgeSearch.value;
     knowledgeLimits.clear();
     knowledgeScroll = 0;
     menu.cursor = -1;
     pageList.state = undefined;
     renderMenu(menu);
-    pageList.scrollArea.scrollTop = pageList.sections.hidden ? 0 : knowledgePositions.get(knowledgeHome) ?? 0;
+    pageList.scrollArea.scrollTop = pageList.sections.hidden ? 0 : knowledgePositions.get(menu.title) ?? 0;
 }
 messageSearchToggle.addEventListener("click", () => {
     const opening = messageSearch.hidden;
@@ -7837,7 +7849,7 @@ document.addEventListener("keydown", (event) => {
         if (!event.repeat) characterTabs.children[event.key === "ArrowLeft" ? 0 : 1].click();
         return;
     }
-    if (menu?.title === "Knowledge" && !menu.search && !pageList.sections.hidden &&
+    if (isKnowledgeTab(menu) && !menu.search && !pageList.sections.hidden &&
         !event.ctrlKey && !event.metaKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
         navigateSectionList(event);
         return;

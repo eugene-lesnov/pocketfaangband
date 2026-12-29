@@ -1484,7 +1484,13 @@ void web_set_store(struct store *store, bool inspect_only, bool item_actions)
 {
     bool home = store_is_home(store);
     const struct owner *owner = !home ? store->owner : NULL;
-    set_store(home ? "Your Home" : store->name, home, inspect_only, item_actions,
+    const char *name = home ? "Your Home" : store->name;
+    char title[128];
+    if (home && inspect_only) {
+        strnfmt(title, sizeof(title), "%s · %s", name, level_name(&world->levels[player->home]));
+        name = title;
+    }
+    set_store(name, home, inspect_only, item_actions,
         owner ? format("%s (%s)", owner->name, owner->race->name) : NULL, owner ? owner->max_cost : 0, OPT(player, birth_no_selling));
 }
 

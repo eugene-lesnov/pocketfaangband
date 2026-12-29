@@ -13186,7 +13186,7 @@ index 514c73e..d51b540 100644
  		case KTRL('P'): do_cmd_messages(); break;
  		case ')': do_cmd_save_screen(); break;
  
-@@ -867,15 +926,117 @@ static bool store_process_command_key(struct keypress kp)
+@@ -867,15 +926,118 @@ static bool store_process_command_key(struct keypress kp)
  /**
   * Select an item from the store's stock, and return the stock index
   */
@@ -13236,6 +13236,7 @@ index 514c73e..d51b540 100644
 +	}
 +	if (ctx->inspect_only) {
 +		if (m->flags & MN_NO_ACTION) return;
++		if (home) web_set_menu_title("Home");
 +		web_menu_action('i', "Inventory");
 +		web_menu_action('e', "Equipment");
 +		web_menu_action('|', "Quiver");
@@ -13491,10 +13492,10 @@ index 514c73e..d51b540 100644
  
  	if (!store) {
 +#ifdef __EMSCRIPTEN__
-+		textblock *tb = textblock_new();
-+		textblock_append(tb, "You have no home yet.");
-+		web_show_details(tb, "Home", 0, NULL);
-+		textblock_free(tb);
++		struct menu empty = { .web_no_keyboard = true };
++		web_set_menu(&empty, -1, NULL);
++		web_set_menu_title("Home");
++		web_wait_for_back(WEB_INPUT_MENU);
 +#else
  		prt("You have no home!", 15, 0);
  		anykey();
