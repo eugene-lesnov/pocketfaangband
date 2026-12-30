@@ -2489,7 +2489,7 @@ function clearSaveExport() {
 function prepareSaveExport({ filename, savedAt, data }) {
     if (!exportSaveDialog.open) return;
     clearSaveExport();
-    exportFile = new File([data], filename, { type: "application/octet-stream", lastModified: savedAt });
+    exportFile = data instanceof File ? data : new File([data], filename, { type: "application/octet-stream", lastModified: savedAt });
     exportSaveFilename.textContent = filename;
     exportSaveStatus.textContent = "";
     confirmExportSave.disabled = false;
@@ -5062,13 +5062,21 @@ main.addEventListener("click", (event) => {
         importSaveDialog.showModal();
         return;
     }
-    if (input.type === "export-save") {
-        if (mode !== "save-slots" || !sendInput(input)) return;
+    if (input.type === "export-save" || input.type === "export-memory") {
+        const memory = input.type === "export-memory";
+        if (mode !== "save-slots" || request === undefined) return;
+        if (memory ? !context.memory : !sendInput(input)) return;
         clearSaveExport();
         const row = menu.rows.find(row => row.index === input.code);
+        document.querySelector("#export-save-title").textContent = memory ? "Export Monster memory" : "Export save";
+        document.querySelector("#export-ghost-warning").hidden = !!memory;
+        exportSaveDialog.querySelector(".save-transfer-description").textContent = memory ?
+            "All characters share these discoveries. Import this file on another device." :
+            "Use this save in PocketFAangband on another device or in FAangband 2.0.1.";
         document.querySelector("#export-save-character").textContent = row ? saveSlotLabel(row) : "";
         exportSaveStatus.textContent = "Preparing files…";
         exportSaveDialog.showModal();
+        if (memory) prepareSaveExport({ filename: context.memory.name, data: context.memory });
         updateControls();
         return;
     }
@@ -6929,6 +6937,16 @@ function renderMenu(state, description = state?.listChoice || state?.equipment ?
         } else {
             (ending ? endings : choices).push(button);
         }
+    }
+    if (saveSlots && context.memory) {
+        const memory = makeInput("export-memory", -1, "Export Monster memory");
+        memory.setAttribute("aria-haspopup", "dialog");
+        choices.push(memory);
+    } else if (saveSlots && context.memoryError) {
+        const message = document.createElement("p");
+        message.className = "error";
+        message.textContent = "Could not read Monster memory.";
+        choices.push(message);
     }
     menuRows.replaceChildren(...choices);
     outcomeActions.replaceChildren(...endings);
