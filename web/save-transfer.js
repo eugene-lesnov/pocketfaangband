@@ -4,6 +4,7 @@ const maxSaveBytes = 32 * 1024 * 1024;
 
 export async function readTransferFile(file) {
     if (!(file instanceof Blob)) throw new Error("Choose a FAangband 2.0.1 save file.");
+    if (!file.size && file.name === "lore.txt") return { lore: new Uint8Array() };
     if (!file.size) throw new Error("The file is empty.");
     if (file.size > 40 * 1024 * 1024) throw new Error("The file is too large (maximum 40 MB).");
     const data = new Uint8Array(await file.arrayBuffer());

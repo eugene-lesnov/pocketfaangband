@@ -5,9 +5,12 @@ import { artifactPath, readTransferFile, validateSave } from "./save-transfer.js
 self.onmessage = async ({ data: { source, userDirectory, previous, saveOnly, artifacts } }) => {
     self.onmessage = null;
     let data, memory, saveIndex, archive, supplied;
-    const failure = () => self.postMessage({ ok: false, saveIndex, archive, message: memory ?
-        "FAangband could not load this Monster memory. Choose an original lore.txt." :
-        "FAangband could not load the save. It may be damaged or incompatible with FAangband 2.0.1." });
+    const failure = () => {
+        let message = "FAangband could not load the save. It may be damaged or incompatible with FAangband 2.0.1.";
+        if (memory) message = data ? "FAangband could not load the save and Monster memory together. Try the save alone." :
+            "FAangband could not load this Monster memory. Choose an original lore.txt.";
+        self.postMessage({ ok: false, saveIndex: memory ? saveIndex : undefined, archive, message });
+    };
     try {
         if (Array.isArray(source)) {
             if (!source.length || source.length > 2) throw new Error("Choose one save and one lore.txt at most.");
@@ -42,7 +45,8 @@ self.onmessage = async ({ data: { source, userDirectory, previous, saveOnly, art
                 if (data) throw new Error("The other file is not valid Monster memory. Replace it or use the save only.");
                 throw invalid;
             }
-            if (lore && !saveOnly) memory = mergeMemory(previous, lore);
+            if (!data && !lore?.length) throw new Error("Monster memory is empty.");
+            if (lore?.length && !saveOnly) memory = mergeMemory(previous, lore);
         } else {
             data = source;
             validateSave(data);
