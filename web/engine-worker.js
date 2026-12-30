@@ -211,7 +211,7 @@ function readMemory(game) {
     return { data: fs.readFile(path), savedAt: fs.stat(path).mtime.getTime() };
 }
 
-async function previewImport(owner, { files, version }) {
+async function previewImport(owner, { files, version, saveOnly }) {
     owner.preview?.abort();
     owner.prepared = undefined;
     if (!files?.length) return;
@@ -220,19 +220,20 @@ async function previewImport(owner, { files, version }) {
     const reply = { type: "import-preview", request: owner.request, version };
     try {
         const previous = owner.context.memoryError ? undefined : readMemory(owner.game).data;
-        const { character, data, summary, merged, saveIndex } =
-            await validateImport(files, owner.game.userDirectory, controller.signal, previous);
+        const { character, data, summary, merged, saveIndex, archive } =
+            await validateImport(files, owner.game.userDirectory, controller.signal, previous, saveOnly);
         if (controller.signal.aborted) return;
         if (summary && owner.context.memoryError) {
-            self.postMessage({ ...reply, saveIndex, message: "Could not read local Monster memory." });
+            self.postMessage({ ...reply, saveIndex, archive, message: "Could not read local Monster memory." });
             return;
         }
         const memory = summary && (summary.added || summary.updated) ? { previous, merged } : undefined;
         const savedAt = data ? new Date(files[saveIndex].lastModified) : undefined;
         if (data || memory) owner.prepared = { version, data, savedAt, memory };
-        self.postMessage({ ...reply, character, summary, saveIndex });
+        self.postMessage({ ...reply, character, summary, saveIndex, archive, saveOnly });
     } catch (error) {
-        if (!controller.signal.aborted) self.postMessage({ ...reply, message: error.message, saveIndex: error.saveIndex });
+        if (!controller.signal.aborted) self.postMessage({ ...reply, message: error.message,
+            saveIndex: error.saveIndex, archive: error.archive });
     }
 }
 
