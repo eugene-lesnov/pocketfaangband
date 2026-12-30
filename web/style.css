@@ -656,16 +656,20 @@ dt { color: var(--muted); }
     grid-template: "bar" auto "content" minmax(0, 1fr) "prompt" auto "journal" var(--journal-track, auto) "save" auto / minmax(0, 1fr);
 }
 .view-bar { grid-area: bar; }
+#map-heading { grid-area: heading; padding: 0.375rem var(--content-inset); }
+#map-heading:has(+ #map-tabs[hidden]) { display: none; }
 #map-tabs { grid-area: tabs; font-size: 0.875rem; }
 #map-tabs button { flex: 1; background: transparent; border: 0; border-radius: 0; }
 #map-tabs:not([hidden]) + .view-bar { min-height: var(--map-button-size); }
 .view:has(> :is(#terminal-screen, #regional-map):not([hidden])) {
-    grid-template: "tabs" auto "content" minmax(0, 1fr) "bar" auto "prompt" auto "journal" auto "save" auto / minmax(0, 1fr);
+    grid-template: "heading" auto "tabs" auto "content" minmax(0, 1fr) "bar" auto "prompt" auto "journal" auto "save" auto / minmax(0, 1fr);
     overflow: clip;
 }
-.view:has(> #terminal-screen:not([hidden])) > .view-bar:has(#zoom:not([hidden])),
-.view-bar:has(#region-controls:not([hidden]) > #center-region:not([hidden])) {
+.view:has(> #terminal-screen:not([hidden])) > .view-bar:has(#zoom:not([hidden])) {
     grid-template-columns: [title] minmax(0, 1fr) auto;
+}
+.view-bar:has(#region-controls:not([hidden]) > #center-region:not([hidden])) {
+    grid-template-columns: var(--map-button-size) [title] minmax(0, 1fr) var(--map-button-size);
 }
 .view > :is(.screen, .menu-screen) { grid-area: content; }
 
@@ -2243,7 +2247,7 @@ main:has(#option-digits:not([hidden])) #keyboard-toggle { display: none !importa
 .menu-screen { overflow: auto; overscroll-behavior: contain; border-top: var(--list-divider); }
 #regional-map { padding: clamp(0.375rem, 1.5vw, 0.75rem); }
 #region-player { margin: 0 0 0.75rem; }
-#region-controls { flex: none; }
+#region-controls:has(> #center-region[hidden]) { display: none; }
 #center-region {
     display: grid;
     place-items: center;
@@ -3465,7 +3469,7 @@ main.menu-open:has(> .controls > #option-digits:not([hidden])) {
     > .view, > .controls { flex-basis: auto; }
 }
 :is(#journal-dialog, #message-dialog) .view-bar h2, .view-bar:has(#knowledge-search-toggle:not([hidden])) h2,
-.menu-open .view-bar h2, .picker-bar h2 {
+.menu-open .view-bar h2, .picker-bar h2, #map-heading {
     color: var(--text);
     font-size: 1.125rem;
     font-weight: 600;
