@@ -35,6 +35,7 @@ const confirmImportSave = document.querySelector("#confirm-import-save");
 const exportSaveDialog = document.querySelector("#export-save-dialog");
 const exportSaveStatus = document.querySelector("#export-save-status");
 const exportSaveIcon = document.querySelector("#export-save-icon");
+const exportFormat = document.querySelector("#export-format");
 const exportSaveFilename = document.querySelector("#export-save-filename");
 const confirmExportSave = document.querySelector("#confirm-export-save");
 const viewTitle = document.querySelector("#view-title");
@@ -606,6 +607,7 @@ let selectedSave;
 let refreshingImport = false;
 let importingSave = false;
 let exportFile;
+let exportOptions;
 let importReady = false;
 let importPreviewVersion = 0;
 let availableUpdate;
@@ -2518,26 +2520,46 @@ importSaveForm.addEventListener("submit", (event) => {
 });
 
 function clearSaveExport() {
-    exportFile = undefined;
+    exportFile = exportOptions = undefined;
+    exportFormat.hidden = true;
     exportSaveFilename.textContent = "";
     confirmExportSave.disabled = true;
     exportSaveStatus.classList.remove("error");
 }
 
-function prepareSaveExport({ filename, savedAt, data }) {
+function chooseExportFormat(zip) {
+    exportFile = zip ? exportOptions.zip : exportOptions.original;
+    exportSaveFilename.textContent = exportFile.name;
+    if (!exportFormat.hidden) {
+        exportFormat.children[0].setAttribute("aria-pressed", String(!zip));
+        exportFormat.children[1].setAttribute("aria-pressed", String(zip));
+        exportSaveDialog.querySelector(".save-transfer-description").textContent = zip ?
+            "Includes this save and Monster memory from all characters (lore.txt). Import the ZIP directly in PocketFAangband." :
+            "Only this character. Choose Transfer ZIP to include Monster memory from all characters.";
+    }
+}
+
+for (const button of exportFormat.children) {
+    button.addEventListener("click", () => chooseExportFormat(button === exportFormat.lastElementChild));
+}
+
+function prepareSaveExport(options) {
     if (!exportSaveDialog.open) return;
     clearSaveExport();
-    exportFile = data instanceof File ? data : new File([data], filename, { type: "application/octet-stream", lastModified: savedAt });
-    exportSaveFilename.textContent = filename;
-    exportSaveStatus.textContent = "";
+    exportOptions = options;
+    exportFormat.hidden = !options.zip;
+    chooseExportFormat(false);
+    exportSaveStatus.textContent = options.warning || "";
+    exportSaveStatus.classList.toggle("error", !!options.warning);
     confirmExportSave.disabled = false;
 }
 
 confirmExportSave.addEventListener("click", async () => {
     const file = exportFile;
     if (!file) return;
-    confirmExportSave.disabled = true;
-    exportSaveStatus.classList.remove("error");
+    confirmExportSave.disabled = exportFormat.disabled = true;
+    exportSaveStatus.textContent = exportOptions.warning || "";
+    exportSaveStatus.classList.toggle("error", !!exportOptions.warning);
     try {
         if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
             try {
@@ -2545,7 +2567,7 @@ confirmExportSave.addEventListener("click", async () => {
                 if (exportFile === file) exportSaveDialog.close();
                 return;
             } catch (error) {
-                if (error.name === "AbortError") return;
+                if (error.name === "AbortError" || file !== exportFile) return;
             }
         }
         const url = URL.createObjectURL(file);
@@ -2565,6 +2587,7 @@ confirmExportSave.addEventListener("click", async () => {
             exportSaveStatus.classList.add("error");
         }
     } finally {
+        exportFormat.disabled = false;
         confirmExportSave.disabled = !exportFile;
     }
 });
@@ -3182,7 +3205,10 @@ function controlsHelp() {
             "Use Theme to change the interface colors and Tiles to switch between ASCII and graphical tiles."],
         ["Saves & transfers",
             "Choose Menu → Save and quit before transferring a character. In Save slots, use Export save beside the character to save a copy.",
-            "On the other device, choose Import, select the file and tap Import to new slot. Delete save permanently removes the selected save from this device."]
+            "Original save shares only the character. Transfer ZIP includes Monster memory from all characters when available. You can also export Monster memory separately.",
+            "In PocketFAangband choose Import and select the ZIP directly, a save, lore.txt, or both files. Use save only to skip the merge. Undo Monster memory merge keeps all characters and is available until memory changes.",
+            "For FAangband 2.0.1 on desktop, extract the ZIP first. Put the save in the save folder. Back up your existing lore.txt before replacing it or you will lose local discoveries.",
+            "Delete save permanently removes the selected save from this device."]
     ];
     for (const [title, ...instructions] of sections) {
         const section = document.createElement("details");
@@ -5165,7 +5191,7 @@ main.addEventListener("click", (event) => {
         document.querySelector("#export-save-character").textContent = row ? saveSlotLabel(row) : "";
         exportSaveStatus.textContent = "Preparing files…";
         exportSaveDialog.showModal();
-        if (memory) prepareSaveExport({ filename: memory.name, data: memory });
+        if (memory) prepareSaveExport({ original: memory });
         updateControls();
         return;
     }
