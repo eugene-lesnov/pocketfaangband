@@ -3084,6 +3084,7 @@ function updateScreenContents() {
     views.terminal.viewport.setAttribute("role", mapTabs.hidden ? "region" : "tabpanel");
     regionalMap.hidden = mapTabs.hidden || !regionSelected;
     regionControls.hidden = regionalMap.hidden;
+    if (regionalMap.hidden) cancelRegionSwipe();
     if (!regionalMap.hidden && regionPlaces.rendered !== context.region) {
         renderRegionalMap(context.region);
         regionPlaces.rendered = context.region;
@@ -3140,28 +3141,82 @@ mapTabs.addEventListener("keydown", event => {
 });
 
 let regionSwipe;
+let regionTransition;
+
+function cancelRegionSwipe() {
+    regionSwipe = regionTransition = undefined;
+    const transform = regionPlaces.style.transform;
+    regionPlaces.style.transform = "";
+    if (transform && !regionalMap.hidden && !reducedMotion.matches) {
+        regionPlaces.animate([{ transform }, { transform: "none" }], { duration: 140, easing: "ease-out" });
+    }
+}
+
 regionalMap.addEventListener("touchstart", event => {
+    if (event.touches.length !== 1 || request === undefined) {
+        if (regionSwipe) cancelRegionSwipe();
+        return;
+    }
     const touch = event.touches[0];
-    regionSwipe = event.touches.length === 1 ? {
-        x: touch.clientX, y: touch.clientY, left: regionalMap.scrollLeft, top: regionalMap.scrollTop, request
-    } : undefined;
+    const center = regionPlaces.querySelector(".region-center");
+    regionSwipe = {
+        x: touch.clientX, y: touch.clientY, request,
+        width: center.offsetWidth, height: center.offsetHeight,
+        scrollX: regionalMap.scrollWidth > regionalMap.clientWidth,
+        scrollY: regionalMap.scrollHeight > regionalMap.clientHeight
+    };
 }, { passive: true });
-regionalMap.addEventListener("touchcancel", () => { regionSwipe = undefined; });
+
+regionalMap.addEventListener("touchcancel", cancelRegionSwipe);
+regionalMap.addEventListener("touchmove", event => {
+    const swipe = regionSwipe;
+    if (!swipe) return;
+    if (event.touches.length !== 1 || swipe.request !== request || !event.cancelable) {
+        cancelRegionSwipe();
+        return;
+    }
+    const dx = event.touches[0].clientX - swipe.x;
+    const dy = event.touches[0].clientY - swipe.y;
+    if (swipe.horizontal === undefined) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        swipe.horizontal = Math.abs(dx) > Math.abs(dy);
+        buttonPress = undefined;
+        if (swipe.horizontal ? swipe.scrollX : swipe.scrollY) {
+            regionSwipe = undefined;
+            return;
+        }
+    }
+    event.preventDefault();
+    const key = swipe.horizontal ? (dx < 0 ? "ArrowRight" : "ArrowLeft") : (dy < 0 ? "ArrowDown" : "ArrowUp");
+    const distance = swipe.horizontal ? dx : dy;
+    const limit = swipe.horizontal ? swipe.width : swipe.height;
+    const available = context.region.exits.includes(key);
+    swipe.key = available && Math.abs(distance) >= 32 ? key : undefined;
+    if (reducedMotion.matches) return;
+    const offset = available ? Math.sign(distance) * Math.min(Math.abs(distance), limit) : 14 * Math.tanh(distance / 60);
+    regionPlaces.style.transform = swipe.horizontal ? `translateX(${offset}px)` : `translateY(${offset}px)`;
+}, { passive: false });
+
 regionalMap.addEventListener("touchend", event => {
-    const start = regionSwipe;
+    const swipe = regionSwipe;
+    if (!swipe) return;
+    if (swipe.horizontal !== undefined && event.cancelable) event.preventDefault();
+    if (!swipe.key || regionalMap.hidden || swipe.request !== request || event.touches.length ||
+        !sendInput({ type: "key", code: keyCode(swipe.key) })) {
+        cancelRegionSwipe();
+        return;
+    }
     regionSwipe = undefined;
-    if (!start || regionalMap.hidden || start.request !== request || event.touches.length) return;
-    const dx = event.changedTouches[0].clientX - start.x;
-    const dy = event.changedTouches[0].clientY - start.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 32) return;
-    buttonPress = undefined;
-    if (start.left !== regionalMap.scrollLeft || start.top !== regionalMap.scrollTop) return;
-    const key = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "ArrowRight" : "ArrowLeft") :
-        (dy < 0 ? "ArrowDown" : "ArrowUp");
-    if (context.region.exits.includes(key)) sendInput({ type: "key", code: keyCode(key) });
+    if (!reducedMotion.matches) {
+        regionTransition = new Map(Array.from(regionPlaces.children, node =>
+            [node.dataset.place, node.getBoundingClientRect()]));
+    }
 });
 
 function renderRegionalMap({ size, places, exits, playerPlace }) {
+    const previous = regionTransition;
+    regionSwipe = regionTransition = undefined;
+    regionPlaces.style.transform = "";
     const center = Math.floor(size * size / 2);
     const directions = { [center - size]: ["ArrowUp", "North"], [center - 1]: ["ArrowLeft", "West"],
         [center + 1]: ["ArrowRight", "East"], [center + size]: ["ArrowDown", "South"] };
@@ -3178,6 +3233,7 @@ function renderRegionalMap({ size, places, exits, playerPlace }) {
             playerHere && "You are here"];
         const node = index === center ? document.createElement("div") :
             makeInput("region-place", placeId, name, announcement.filter(Boolean).join(", "));
+        node.dataset.place = placeId;
         node.textContent = name;
         node.style.color = gameTextColor(color);
         node.style.gridArea = `${1 + Math.floor(index / size)} / ${1 + index % size}`;
@@ -3200,6 +3256,13 @@ function renderRegionalMap({ size, places, exits, playerPlace }) {
         return node;
     }));
     regionPlaces.querySelector(".region-center")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!previous || reducedMotion.matches) return;
+    for (const node of regionPlaces.children) {
+        const from = previous.get(node.dataset.place);
+        const to = node.getBoundingClientRect();
+        const start = from ? { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` } : { opacity: 0 };
+        node.animate([start, { transform: "none", opacity: 1 }], { duration: 160, easing: "ease-out" });
+    }
 }
 
 function controlsHelp() {
