@@ -8699,7 +8699,7 @@ diff --git a/src/ui-input.h b/src/ui-input.h
 index 1182f0e..d92f6bb 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
-@@ -24,6 +24,199 @@
+@@ -24,6 +24,203 @@
  #include "ui-event.h"
  #include "ui-term.h"
  
@@ -8780,6 +8780,10 @@ index 1182f0e..d92f6bb 100644
 +bool web_can_equip_light(const struct object *obj);
 +bool web_get_map_aim_dir(int *dir, struct loc grid, bool fixed_grid);
 +void web_set_monster_sort(bool by_exp);
++void web_collect_monster_summary(void);
++void web_summary_heading(const char *text, int attr);
++void web_summary_entry(const char *name, const char *sleep, int remaining,
++	int color, wchar_t symbol, int attr);
 +void web_set_list_block(const void *block, bool items);
 +bool web_is_list_block(const void *block);
 +void web_add_list_row(const char *text, const char *location, int attr);
@@ -10472,15 +10476,19 @@ diff --git a/src/ui-mon-list.c b/src/ui-mon-list.c
 index 4264683..8babe13 100644
 --- a/src/ui-mon-list.c
 +++ b/src/ui-mon-list.c
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,11 @@
  #include "mon-lore.h"
  #include "mon-util.h"
  #include "player-timed.h"
 +#include "ui-input.h"
++
++#ifdef __EMSCRIPTEN__
++static bool web_summary;
++#endif
  #include "ui-mon-list.h"
  #include "ui-output.h"
  #include "ui-prefs.h"
-@@ -77,6 +78,9 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
+@@ -77,6 +82,9 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
  
  		if (tb != NULL)
  			textblock_append(tb, "%s", line_buffer);
@@ -10490,21 +10498,28 @@ index 4264683..8babe13 100644
  
  		/* Force a minimum width so that the prompt doesn't get cut off. */
  		if (max_width_result != NULL)
-@@ -95,6 +99,9 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
+@@ -95,6 +103,10 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
  
  	if (tb != NULL)
  		textblock_append(tb, "%s", line_buffer);
 +#ifdef __EMSCRIPTEN__
++	if (web_summary) web_summary_heading(line_buffer, COLOUR_WHITE);
 +	if (web_is_list_block(tb)) web_add_list_row(line_buffer, NULL, COLOUR_WHITE);
 +#endif
  
  	for (index = 0; index < total && line_count < lines_to_display; index++) {
  		char asleep[20] = { '\0' };
-@@ -161,6 +168,17 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
+@@ -161,6 +173,23 @@ static void monster_list_format_section(const monster_list_t *list, textblock *t
  					 list->entries[index].race,
  					 list->entries[index].p_race,
  					 list->entries[index].count[section]);
 +#ifdef __EMSCRIPTEN__
++		if (web_summary) {
++			const monster_list_entry_t *entry = &list->entries[index];
++			web_summary_entry(line_buffer, asleep, list->total_monsters[section] - count_in_section,
++				monster_list_entry_line_color(entry), monster_x_char[entry->race->ridx], entry->attr);
++			return;
++		}
 +		if (web_is_list_block(tb)) {
 +			char full_name[sizeof(line_buffer) + sizeof(asleep)];
 +			const monster_list_entry_t *entry = &list->entries[index];
@@ -10518,17 +10533,18 @@ index 4264683..8babe13 100644
  		utf8_clipto(line_buffer, name_width);
  		my_strcat(line_buffer, asleep, sizeof(line_buffer));
  
-@@ -244,6 +262,9 @@ static bool monster_list_format_special(const monster_list_t *list, textblock *t
+@@ -244,6 +273,10 @@ static bool monster_list_format_special(const monster_list_t *list, textblock *t
  
  		if (tb != NULL)
  			textblock_append_c(tb, COLOUR_ORANGE, "%s", message);
 +#ifdef __EMSCRIPTEN__
++		if (web_summary) web_summary_heading(message, COLOUR_ORANGE);
 +		if (web_is_list_block(tb)) web_add_list_row(message, NULL, COLOUR_ORANGE);
 +#endif
  
  		return true;
  	}
-@@ -456,8 +477,14 @@ void monster_list_show_interactive(int height, int width)
+@@ -456,8 +489,14 @@ void monster_list_show_interactive(int height, int width)
  		 * safe_width so that the format function will pad the lines properly so
  		 * that the location string is aligned to the right edge of the list.
  		 */
@@ -10543,7 +10559,7 @@ index 4264683..8babe13 100644
  		region_erase_bordered(&r);
  
  		char buf[300];
-@@ -469,7 +496,12 @@ void monster_list_show_interactive(int height, int width)
+@@ -469,7 +508,12 @@ void monster_list_show_interactive(int height, int width)
  			my_strcpy(buf, "Press 'x' to turn ON 'sort by exp'", sizeof(buf));
  		}
  
@@ -10556,6 +10572,22 @@ index 4264683..8babe13 100644
  
  		// Toggle sort
  		sort_exp = !sort_exp;
+@@ -493 +537,15 @@ void monster_list_force_subwindow_update(void)
+ }
++
++#ifdef __EMSCRIPTEN__
++void web_collect_monster_summary(void)
++{
++	monster_list_t *list = monster_list_shared_instance();
++	monster_list_reset(list);
++	monster_list_collect(list);
++	monster_list_get_glyphs(list);
++	monster_list_sort(list, monster_list_standard_compare);
++	web_summary = true;
++	monster_list_format_textblock(list, NULL, 65535, 256, NULL, NULL);
++	web_summary = false;
++}
++#endif
 diff --git a/src/ui-mon-lore.c b/src/ui-mon-lore.c
 index ac00406..23013b1 100644
 --- a/src/ui-mon-lore.c

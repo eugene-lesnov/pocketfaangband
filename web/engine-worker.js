@@ -7,6 +7,7 @@ const profileDirectory = "/__POCKETFAANGBAND_PROFILE__-profile";
 const recoveryPath = profileDirectory + "/memory-recovery";
 let preferredSaveSlot = new URL(self.location.href).searchParams.get("slot") || "";
 const input = [];
+let monsterListPinned = false;
 let waiting;
 let request = 0;
 let backgroundSavePending = false;
@@ -38,6 +39,10 @@ self.addEventListener("message", ({ data }) => {
         const first = waiting.quickActions?.shortcuts.findIndex(entry => entry.action === data.action);
         const rows = first >= 0 ? waiting.readShortcutChoices(first) : [];
         self.postMessage({ type: "shortcut-choices", request: data.request, action: data.action, rows });
+        return;
+    }
+    if (data.type === "pin-monsters") {
+        monsterListPinned = data.pinned;
         return;
     }
     if (data.type === "monster-recall") {
@@ -452,6 +457,7 @@ async function play(afterRun) {
         return detail;
     }
     const game = await createFAangband({
+        monsterListPinned: () => monsterListPinned,
         skipSplash: !!afterRun,
         preferredSaveSlot,
         sendFrame(frame) {
