@@ -1759,9 +1759,10 @@ main:has(#shortcut-sheet:not([hidden])) > #hud,
     overflow-wrap: anywhere;
 }
 #actions-screen button.shortcut-option { min-height: 44px; }
+#actions-screen .shortcut-option > span:first-child { flex: 1; min-width: 0; }
+#actions-screen .shortcut-option > small { flex: none; }
 #actions-screen .shortcut-count {
     flex: none;
-    margin-inline-start: auto;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
