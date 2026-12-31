@@ -1360,6 +1360,12 @@ EM_JS(void, set_use_item_sections, (int current, const char *path, bool initial)
         .map((label, id) => ({ id, label, active: id === current }));
 });
 
+static bool show_shortcut_failure(cmd_code command)
+{
+    return !player_is_shapechanged(player) ||
+        (command == CMD_ACTIVATE && strstr(player->shape->name, "dragon"));
+}
+
 static int device_failure(const struct object *obj)
 {
     return object_effect_is_known(obj) ? (9 + get_use_device_chance(obj)) / 10 : -1;
@@ -2178,14 +2184,14 @@ static void publish_shortcuts(void)
             strnfmt(cost, sizeof(cost), "Mana %d", spell->smana);
             max_damage = web_spell_cost(cost, sizeof(cost), spell);
             missing = "Not learned";
-            if (obj && !entry->multiple) fail = spell_chance(spell->sidx);
+            if (obj && show_shortcut_failure(entry->command)) fail = spell_chance(spell->sidx);
         } else {
             object_desc(name, sizeof(name), obj, ODESC_SINGULAR | (entry->multiple ? 0 : ODESC_COMBAT), player);
             if (entry->command == CMD_ACTIVATE) {
                 missing = "Not equipped";
                 if (!entry->multiple) {
                     object_desc(pin_name, sizeof(pin_name), obj, ODESC_SINGULAR, player);
-                    if (obj->timeout) ready = 0;
+                    ready = obj->timeout ? 0 : 1;
                 }
             } else if (entry->command == CMD_FIRE || entry->command == CMD_THROW) {
                 missing = "Not available";
@@ -2199,7 +2205,8 @@ static void publish_shortcuts(void)
                 if (tval_is_rod(obj)) ready = amount - number_charging(obj);
             }
             if (!entry->multiple && !entry->reason && entry->command != CMD_FIRE && entry->command != CMD_THROW &&
-                    ready != 0 && !(devices && amount == 0) && obj_can_fail(obj))
+                    ready != 0 && !(devices && amount == 0) && obj_can_fail(obj) &&
+                    show_shortcut_failure(entry->command))
                 fail = device_failure(obj);
             if (obj->note) {
                 const char *note = format(" {%s}", quark_str(obj->note));
@@ -2270,16 +2277,18 @@ EMSCRIPTEN_KEEPALIVE void web_shortcut_choices(int first)
                     "Equipped" : object_is_in_quiver(player, obj) ? "Quiver" : "Inventory", entry->count);
             else if (command == CMD_ACTIVATE)
                 my_strcpy(detail, obj->timeout ? "Equipped · Charging" : "Equipped · Ready", sizeof(detail));
-            else if (tval_can_have_charges(obj) && object_flavor_is_aware(obj))
-                strnfmt(detail, sizeof(detail), "%d charge%s", obj->pval, PLURAL(obj->pval));
-            else if (tval_is_rod(obj)) {
+            else if (tval_can_have_charges(obj) && object_flavor_is_aware(obj)) {
+                if (entry->count > 1) strnfmt(detail, sizeof(detail), "×%d · ", entry->count);
+                my_strcat(detail, format("%d charge%s", obj->pval, PLURAL(obj->pval)), sizeof(detail));
+            } else if (tval_is_rod(obj)) {
                 int ready = entry->count - number_charging(obj);
                 if (entry->count == 1) my_strcpy(detail, ready ? "Ready" : "Charging", sizeof(detail));
                 else strnfmt(detail, sizeof(detail), "%d/%d ready", ready, entry->count);
             } else
                 strnfmt(detail, sizeof(detail), "×%d", entry->count);
-            if (!projectile) append_device_failure(detail, sizeof(detail), obj);
-            description = projectile ? object_info(obj, OINFO_NONE) : web_item_effect(obj);
+            bool show_failure = show_shortcut_failure(command);
+            if (!projectile && show_failure) append_device_failure(detail, sizeof(detail), obj);
+            description = projectile ? object_info(obj, OINFO_NONE) : web_item_effect(obj, show_failure);
         }
         if (entry->reason) my_strcat(detail, format(" · %s", entry->reason), sizeof(detail));
         web_text_color(color, sizeof(color), attr);
@@ -2490,14 +2499,23 @@ static void publish_fire_ammo(void)
         send_fire_ammo(NULL, NULL, 0, "Nothing to fire with");
         return;
     }
-    const struct object *ammo = default_quiver_stack(entry);
+    struct object *ammo = default_quiver_stack(entry);
     if (!ammo) {
         send_fire_ammo(NULL, NULL, 0, entry->serial ? "Default unavailable" : "No ammunition");
         return;
     }
     char name[80];
     object_kind_name(name, sizeof(name), ammo->known->kind, false);
-    send_fire_ammo(name, ammo->known->ego ? ammo->known->ego->name : NULL, ammo->number, NULL);
+    const char *ego = ammo->known->ego ? ammo->known->ego->name : NULL;
+    for (int i = 0; i < z_info->quiver_size; i++) {
+        const struct object *other = player->upkeep->quiver[i];
+        if (other && other != ammo && other->known && other->known->kind == ammo->known->kind &&
+                other->known->ego == ammo->known->ego) {
+            send_fire_ammo(format("%c) %s", gear_to_label(player, ammo), name), ego, ammo->number, NULL);
+            return;
+        }
+    }
+    send_fire_ammo(name, ego, ammo->number, NULL);
 }
 
 static void publish_quick_actions(void)

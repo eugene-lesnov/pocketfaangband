@@ -8950,7 +8950,7 @@ index 1182f0e..d92f6bb 100644
 +const char *web_spell_detail(int index, char *detail, size_t len,
 +	char *info, size_t size, int *attr);
 +struct textblock *web_spell_description(int index);
-+struct textblock *web_item_effect(const struct object *obj);
++struct textblock *web_item_effect(const struct object *obj, bool show_failure);
 +void web_set_menu_description(struct textblock *tb);
 +void web_menu_action(int key, const char *label);
 +void web_set_tiles(uint8_t id);
@@ -12883,7 +12883,7 @@ index 2a169aa..68fb730 100644
  
  static const menu_iter spell_menu_iter = {
  	NULL,	/* get_tag = NULL, just use lowercase selections */
-@@ -215,6 +243,109 @@ static const menu_iter spell_menu_iter = {
+@@ -215,6 +243,110 @@ static const menu_iter spell_menu_iter = {
  	NULL	/* no resize hook */
  };
  
@@ -12930,8 +12930,9 @@ index 2a169aa..68fb730 100644
 +		char *info, size_t size, int *attr)
 +{
 +	const struct class_spell *spell = spell_by_index(player, index);
-+	strnfmt(detail, len, "Lv %d · Mana %d · Fail %d%%",
-+		spell->slevel, spell->smana, spell_chance(index));
++	strnfmt(detail, len, "Lv %d · Mana %d", spell->slevel, spell->smana);
++	if (!player_is_shapechanged(player))
++		my_strcat(detail, format(" · Fail %d%%", spell_chance(index)), len);
 +	web_spell_cost(detail, len, spell);
 +	return spell_menu_info(index, spell, info, size, attr);
 +}
@@ -14685,15 +14686,25 @@ diff --git a/src/obj-info.c b/src/obj-info.c
 index 8a6553f..c424207 100644
 --- a/src/obj-info.c
 +++ b/src/obj-info.c
+@@ -1723,3 +1723,3 @@
+ static bool describe_effect(textblock *tb, const struct object *obj,
+-		bool only_artifacts, bool subjective)
++		bool only_artifacts, bool subjective, bool show_failure)
+ {
+@@ -1826,3 +1826,4 @@ static bool describe_effect
+ 	}
+
++	if (!show_failure) failure_chance = 0;
+ 	if (failure_chance > 0) {
 @@ -1833,6 +1833,15 @@ static bool describe_effect(textblock *tb, const struct object *obj,
  	return true;
  }
  
 +#ifdef __EMSCRIPTEN__
-+textblock *web_item_effect(const struct object *obj)
++textblock *web_item_effect(const struct object *obj, bool show_failure)
 +{
 +	textblock *tb = textblock_new();
-+	describe_effect(tb, obj, false, true);
++	describe_effect(tb, obj, false, true, show_failure);
 +	return tb;
 +}
 +#endif
@@ -14701,6 +14712,11 @@ index 8a6553f..c424207 100644
  /**
   * Describe an item's origin
   */
+@@ -2050,3 +2059,3 @@
+ 	if (!ego) {
+-		if (describe_effect(tb, obj, terse, subjective)) {
++		if (describe_effect(tb, obj, terse, subjective, true)) {
+ 			something = true;
 diff --git a/src/object.h b/src/object.h
 index b6713c9..aa75c84 100644
 --- a/src/object.h

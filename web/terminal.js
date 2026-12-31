@@ -2437,7 +2437,11 @@ function updateTargetControls(disabled, active) {
     targetTitle.textContent = looking ? "Look" : locating ? "Locate" :
         mode === "target" && !context.attack ? "Target" : targetActionLabel();
     const prepared = context.prepared;
-    targetPrepared.textContent = prepared ? preparedActionLabel(prepared) : "";
+    const preparedLabel = prepared ? preparedActionLabel(prepared) : "";
+    if (targetPrepared.textContent !== preparedLabel) {
+        targetPrepared.textContent = preparedLabel;
+        targetPrepared.parentElement.scrollTop = 0;
+    }
     targetPrepared.hidden = !prepared;
     let description;
     if (isGridDirection() || mapDirectionAction) {
@@ -5683,10 +5687,10 @@ function renderMapActions(state) {
             const label = document.createElement("span");
             const detail = document.createElement("small");
             detail.className = ammo.warning ? "shortcut-warning" : "fire-ammo";
-            detail.textContent = fireAmmoLabel(ammo, false);
-            label.append(button.lastChild, " · ", detail);
+            detail.textContent = fireAmmoLabel(ammo, true);
+            label.append(button.lastChild, detail);
             button.append(label);
-            button.setAttribute("aria-label", fireNearestCommand[1] + " · " + fireAmmoLabel(ammo, true));
+            button.setAttribute("aria-label", fireNearestCommand[1] + " · " + detail.textContent);
         }
         buttons.push(button);
     }
@@ -5980,10 +5984,9 @@ function renderQuickActions({ roguelike }) {
             button.type = "button";
             pinnedShortcuts.append(button);
         }
-        renderShortcut(button, entry, entries.indexOf(entry));
+        renderShortcut(button, entry, entries.indexOf(entry), { pinCount: pins.length });
     });
     while (pinnedShortcuts.childElementCount > pins.length) {
-        pinSize.unobserve(pinnedShortcuts.lastElementChild);
         pinnedShortcuts.lastElementChild.remove();
     }
     updateControlPages();
@@ -6027,56 +6030,7 @@ function commandShortcutReason(id) {
     return id === "set-trap" ? "No suitable square" : "No trap to improve";
 }
 
-const pinSize = new ResizeObserver(entries => {
-    for (const { target, contentRect } of entries) {
-        const status = target.querySelector("small");
-        if (!status || !contentRect.width) continue;
-        const label = target.firstElementChild;
-        if (status.dataset.ammo) {
-            status.textContent = status.dataset.ammo;
-            if (status.offsetHeight > 1.5 * parseFloat(getComputedStyle(status).lineHeight)) {
-                status.replaceChildren(status.dataset.stack, document.createElement("br"), status.dataset.ego);
-            }
-        }
-        const fail = target.querySelector(".shortcut-fail");
-        const damage = status.querySelector(".shortcut-damage");
-        target.classList.remove("two-line-cost");
-        if (fail) {
-            fail.hidden = false;
-            fail.classList.remove("separate-fail");
-            if (fail.parentElement !== status) status.insertBefore(fail, damage);
-        }
-        if (damage) {
-            damage.classList.remove("wrap-damage");
-            damage.classList.toggle("wrap-damage", damage.scrollWidth > status.clientWidth);
-        }
-        if (fail && fail.previousSibling && status.scrollWidth > status.clientWidth) {
-            if (damage) {
-                label.append(fail);
-                if (label.scrollWidth > label.clientWidth) fail.hidden = true;
-            } else if (target.hasAttribute("data-spell") &&
-                label.offsetHeight < 1.5 * parseFloat(getComputedStyle(label).lineHeight)) {
-                fail.classList.add("separate-fail");
-            } else fail.hidden = true;
-        }
-        const lines = Math.round(status.offsetHeight / parseFloat(getComputedStyle(status).lineHeight));
-        target.classList.toggle("two-line-cost", lines > 1);
-    }
-});
-
-const deviceLabelSize = new ResizeObserver(entries => {
-    for (const { target, contentRect } of entries) {
-        if (!contentRect.width) continue;
-        const count = target.querySelector(".device-count");
-        count.hidden = true;
-        const height = target.scrollHeight;
-        if (height - target.clientHeight > parseFloat(getComputedStyle(target).lineHeight) / 2) continue;
-        count.hidden = false;
-        count.hidden = target.scrollHeight > height || target.scrollWidth > target.clientWidth;
-    }
-});
-
-function renderShortcut(element, { binding, pin }, index, available) {
+function renderShortcut(element, { binding, pin }, index, { available, pinCount = 0 }) {
     const command = shortcutCommands.get(binding);
     const action = command ?? shortcutCommands.get(shortcutGroups.get(binding.action));
     const key = action && commandKey(action, world.roguelike);
@@ -6085,11 +6039,12 @@ function renderShortcut(element, { binding, pin }, index, available) {
     const reason = command ? commandShortcutReason(binding) : choice?.reason ?? binding.missing;
     const name = command ? command[1] : choice?.label ?? binding.label;
     const lowMana = choice?.mana > world.sp;
-    const lethalDamage = choice?.maxDamage > world.hp;
+    const lethalDamage = choice?.maxDamage > 0 && choice.maxDamage > world.hp;
     const selection = choice?.multiple ? (choice.action === "Cast" ? "Choose book" : "Choose item") : "";
-    const costs = choice?.cost?.split(" · ");
+    const cost = lethalDamage ? choice.cost.replace("Self-damage ", "! Self-damage ") : choice?.cost;
+    const costs = cost?.split(" · ");
     if (lowMana && costs) costs.splice(1, 0, "SP " + world.sp);
-    const pinned = pinnedShortcuts.contains(element);
+    const pinned = pinCount > 0;
     const ammo = binding === "fire-nearest" ? world.quickActions?.fireAmmo : undefined;
     const fail = choice?.fail === undefined ? "" : choice.fail < 0 ? "? fail" : "Fail " + choice.fail + "%";
     const detail = ammo ? fireAmmoLabel(ammo, true) :
@@ -6105,77 +6060,53 @@ function renderShortcut(element, { binding, pin }, index, available) {
         element.dataset.input = command ? "ability" : "shortcut";
         element.dataset.value = command ? binding : binding.id;
     }
-    const devices = choice?.devices > 1 ? " ×" + choice.devices : "";
-    const title = [pin ? "Pinned" : "", name + devices, detail].filter(Boolean).join(" · ");
-    if (pinned && element.title === title && !choice?.maxDamage && !choice?.pinLabel) return;
+    const devices = choice?.devices > 1 ? "×" + choice.devices : "";
+    const title = [pin ? "Pinned" : "", devices ? name + " " + devices : name, detail].filter(Boolean).join(" · ");
+    if (pinned && element.title === title && !choice?.pinLabel) return;
     element.title = title;
     element.setAttribute("aria-label", title);
     const label = document.createElement("span");
-    const compact = pinned && choice?.pinLabel && !world.quickActions.shortcuts.some(other =>
+    const compact = pinCount > 1 && choice?.pinLabel && !world.quickActions.shortcuts.some(other =>
         other.pinLabel === choice.pinLabel && other.label !== choice.label);
-    label.textContent = compact ? choice.pinLabel : shortcutCaption(choice ?? binding);
+    const caption = compact ? choice.pinLabel : shortcutCaption(choice ?? binding);
+    label.textContent = caption;
     if (devices) {
-        const count = document.createElement("span");
-        count.className = "device-count";
-        count.textContent = devices;
-        count.hidden = true;
-        label.append(count);
-        deviceLabelSize.observe(label);
+        if (pinned) label.prepend(devices + "\u00a0");
+        else label.append("\u00a0" + devices);
     }
     element.replaceChildren(label);
     const hint = command && !key ? abilityKeyHint(binding) : key;
     if (!pinned && hint) addMenuShortcut(element, hint);
     if (!pinned && !command && key) element.setAttribute("aria-description", `${action[1]}: ${key}`);
     if (reason) element.querySelector("kbd")?.classList.add("unavailable");
-    if (pinned) {
-        pinSize.unobserve(element);
-        element.toggleAttribute("data-spell", !!costs);
-        element.classList.remove("two-line-cost");
-    }
     if (detail) {
         const status = document.createElement("small");
         const device = ["Aim", "Use", "Zap", "Activate"].includes(binding.action);
         const stacked = ammo || costs || device || reason || selection;
         if (stacked) status.className = "shortcut-cost";
         if (reason || ammo?.warning) status.classList.add("shortcut-warning");
-        if (!stacked) status.textContent = pinned ? "\u2060" + detail : detail;
-        else if (ammo) {
-            status.textContent = detail;
-            if (pinned && ammo.ego) {
-                status.dataset.ammo = detail;
-                status.dataset.stack = fireAmmoLabel(ammo, false);
-                status.dataset.ego = ammo.ego;
-            }
-        } else if (pinned && reason) status.textContent = reason;
+        if (!stacked) status.textContent = detail;
+        else if (ammo && pinned && ammo.ego) {
+            status.append(fireAmmoLabel(ammo, false), document.createElement("br"), ammo.ego);
+        } else if (ammo) status.textContent = detail;
+        else if (pinned && reason) status.textContent = reason;
         else {
             const parts = costs ?? [choice?.amount];
-            if (selection && pinned && choice.maxDamage) {
-                const caption = document.createElement("span");
-                caption.textContent = label.textContent;
-                label.className = "shortcut-selection";
-                label.replaceChildren(caption, " · " + selection);
-            } else if (selection) parts.push(selection);
+            if (selection) parts.push(selection);
             if (reason) parts.push(reason);
-            if (fail) {
-                if (pinned && choice.maxDamage) parts.splice(-1, 0, fail);
-                else parts.push(fail);
-            }
+            if (fail) parts.push(fail);
             for (const part of parts.filter(Boolean)) {
                 const value = document.createElement("span");
-                const damage = part.startsWith("Self-damage ");
-                if (part === fail) value.className = "shortcut-fail";
+                const damage = part.includes("Self-damage ");
                 const mana = part.startsWith("Mana ") || part.startsWith("SP ");
                 if ((damage && lethalDamage) || (mana && lowMana)) value.className = "shortcut-warning";
-                if (damage && pinned) value.classList.add("shortcut-damage");
-                const separator = status.hasChildNodes() && !(damage && pinned) && !(pinned && part === fail) ? " · " : "";
-                value.textContent = separator + part.replace(/ (\S+)$/, "\u00a0$1");
+                if (damage) value.classList.add("shortcut-damage");
+                value.textContent = part;
                 status.append(value);
             }
         }
-        if (pinned && stacked) {
-            element.append(status);
-            pinSize.observe(element);
-        } else if (stacked || pinned) label.append(status);
+        if (stacked && !pinned) label.append(status);
+        else if (!stacked && pinned) label.prepend(status, " ");
         else element.append(status);
     }
     if (pin && !pinned) element.append(menuIcon("pin"));
@@ -6375,7 +6306,7 @@ function renderShortcuts() {
         rows.push(row);
         const run = makeButton("");
         run.className = "shortcut-run";
-        renderShortcut(run, entry, index, available);
+        renderShortcut(run, entry, index, { available });
         const name = run.getAttribute("aria-label");
         const expanded = shortcutTools?.index === index;
         const toggle = makeButton("⋯", "Actions for " + name);
