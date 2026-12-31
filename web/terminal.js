@@ -6031,15 +6031,27 @@ const pinSize = new ResizeObserver(entries => {
     for (const { target, contentRect } of entries) {
         const status = target.querySelector("small");
         if (!status || !contentRect.width) continue;
-        const fail = status.querySelector(".shortcut-fail");
-        if (fail && fail.previousSibling) {
-            fail.hidden = false;
-            fail.hidden = status.scrollWidth > status.clientWidth;
-        }
+        const label = target.firstElementChild;
+        const fail = target.querySelector(".shortcut-fail");
         const damage = status.querySelector(".shortcut-damage");
+        target.classList.remove("two-line-cost");
+        if (fail) {
+            fail.hidden = false;
+            fail.classList.remove("separate-fail");
+            if (fail.parentElement !== status) status.insertBefore(fail, damage);
+        }
         if (damage) {
             damage.classList.remove("wrap-damage");
             damage.classList.toggle("wrap-damage", damage.scrollWidth > status.clientWidth);
+        }
+        if (fail && fail.previousSibling && status.scrollWidth > status.clientWidth) {
+            if (damage) {
+                label.append(fail);
+                if (label.scrollWidth > label.clientWidth) fail.hidden = true;
+            } else if (target.hasAttribute("data-spell") &&
+                label.offsetHeight < 1.5 * parseFloat(getComputedStyle(label).lineHeight)) {
+                fail.classList.add("separate-fail");
+            } else fail.hidden = true;
         }
         const lines = Math.round(status.offsetHeight / parseFloat(getComputedStyle(status).lineHeight));
         target.classList.toggle("two-line-cost", lines > 1);
@@ -6088,6 +6100,7 @@ function renderShortcut(element, { binding, pin }, index, available) {
     if (reason) element.querySelector("kbd")?.classList.add("unavailable");
     if (pinned) {
         pinSize.unobserve(element);
+        element.toggleAttribute("data-spell", !!costs);
         element.classList.remove("two-line-cost");
     }
     if (detail) {
@@ -6108,7 +6121,10 @@ function renderShortcut(element, { binding, pin }, index, available) {
                 label.replaceChildren(caption, " · " + selection);
             } else if (selection) parts.push(selection);
             if (reason) parts.push(reason);
-            if (fail && !(pinned && (lowMana || choice.maxDamage))) parts.push(fail);
+            if (fail) {
+                if (pinned && choice.maxDamage) parts.splice(-1, 0, fail);
+                else parts.push(fail);
+            }
             for (const part of parts.filter(Boolean)) {
                 const value = document.createElement("span");
                 const damage = part.startsWith("Self-damage ");
@@ -6116,7 +6132,7 @@ function renderShortcut(element, { binding, pin }, index, available) {
                 const mana = part.startsWith("Mana ") || part.startsWith("SP ");
                 if ((damage && lethalDamage) || (mana && lowMana)) value.className = "shortcut-warning";
                 if (damage && pinned) value.classList.add("shortcut-damage");
-                const separator = status.hasChildNodes() && !(damage && pinned) ? " · " : "";
+                const separator = status.hasChildNodes() && !(damage && pinned) && !(pinned && part === fail) ? " · " : "";
                 value.textContent = separator + part.replace(/ (\S+)$/, "\u00a0$1");
                 status.append(value);
             }

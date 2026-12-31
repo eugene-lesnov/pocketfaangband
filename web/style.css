@@ -2103,6 +2103,11 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 #pinned-shortcuts .shortcut-damage:not(.wrap-damage) { display: block; white-space: nowrap; }
 #pinned-shortcuts .wrap-damage::before { content: " · "; }
 #pinned-shortcuts small:has(.shortcut-fail:not([hidden])) { white-space: nowrap; }
+#pinned-shortcuts .shortcut-fail:not(:first-child, .separate-fail)::before { content: " · "; }
+#pinned-shortcuts .separate-fail { display: block; }
+#pinned-shortcuts button > span:has(.shortcut-fail:not([hidden])) { white-space: nowrap; }
+#pinned-shortcuts button > span .shortcut-fail { color: var(--muted); font-size: 0.8125rem; }
+#pinned-shortcuts button > span .shortcut-fail::before { content: " · "; }
 #monster-commands {
     display: grid;
     grid-row: 1 / -1;
