@@ -3454,7 +3454,7 @@ function controlsHelp() {
         ["Actions & commands",
             "Tap Actions for available commands. Open Menu → Commands for the full list or Menu → Keyboard to enter keys on screen.",
             "When asked for a direction, swipe on the map. To act on your own grid, tap Here when available. For a chest there, look for Open here or Disarm here.",
-            "Use Actions → Fire to aim manually. Add Fire at nearest target to Shortcuts to fire the first compatible ammunition in your quiver at the nearest target."],
+            "Use Actions → Fire to choose ammunition and aim manually. Nearest changes only the target. Fire at nearest target uses the first compatible stack in your quiver. In Quiver, choose Set as default for arrows, bolts or shots to use a specific stack instead. If it becomes unavailable, Fire nearest asks before using another stack. Clear default restores quiver order. Defaults stay on this device."],
         ["Shortcuts",
             "Tap Shortcuts → + Add shortcut to add a command, spell or item. Tap a shortcut to use it. Fire and Throw still let you aim. Tap a dimmed shortcut to see why it is unavailable.",
             "The key beside an item or spell shows its base command. For example, r starts Read a scroll. Tap the shortcut to read that specific scroll.",
@@ -5668,10 +5668,8 @@ function renderMapActions(state) {
         else buttons.push(button);
     }
     if (primaryButton) footer.push(primaryButton);
-    if (canFire && state) {
-        buttons.push(makeActionCommand(fireCommand, state.roguelike));
-        if (canFireNearest) buttons.push(makeActionCommand(fireNearestCommand, state.roguelike));
-    }
+    if (canFire && state) buttons.push(makeActionCommand(fireCommand, state.roguelike));
+    if (canFireNearest && state) buttons.push(makeActionCommand(fireNearestCommand, state.roguelike));
     mapCellActions.setAttribute("aria-label", here ? "Actions" : "Cell actions");
     mapActionButtons.replaceChildren(...buttons);
     mapActionFooter.replaceChildren(...footer);

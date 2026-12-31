@@ -1808,10 +1808,166 @@ EM_JS(void, send_frame, (int map, int width, int height, const wchar_t *chars,
     Module['sendFrame'](frame);
 });
 
-EM_JS(void, web_merge_shortcut, (unsigned from, unsigned to), {
+static bool has_action_item(item_tester eligible, int mode);
+
+static unsigned item_serial(struct object *obj)
+{
+    static unsigned next_serial;
+    if (!obj->web_serial) obj->web_serial = ++next_serial;
+    return obj->web_serial;
+}
+
+static struct ammo_default {
+    int tval;
+    const char *name;
+    unsigned serial;
+} ammo_defaults[] = {
+    { TV_ARROW, "arrows" }, { TV_BOLT, "bolts" }, { TV_SHOT, "shots" }
+};
+
+static struct ammo_default *ammo_default_for(int tval)
+{
+    for (size_t i = 0; i < N_ELEMENTS(ammo_defaults); i++) {
+        if (ammo_defaults[i].tval == tval) return &ammo_defaults[i];
+    }
+    return NULL;
+}
+
+bool web_is_default_ammo(const struct object *obj)
+{
+    struct ammo_default *entry = ammo_default_for(obj->tval);
+    return entry && obj->web_serial && entry->serial == obj->web_serial;
+}
+
+void web_set_default_ammo(struct object *obj, bool clear)
+{
+    struct ammo_default *entry = ammo_default_for(obj->tval);
+    entry->serial = clear ? 0 : item_serial(obj);
+    cmd_disable_repeat();
+    web_mark_checkpoint_dirty();
+}
+
+void web_remove_ammo(const struct object *obj)
+{
+    if (web_is_default_ammo(obj)) ammo_default_for(obj->tval)->serial = UINT_MAX;
+}
+
+EM_JS(void, publish_shortcut_merge, (unsigned from, unsigned to), {
     if (!Module['shortcutMerges']) Module['shortcutMerges'] = [];
     Module['shortcutMerges'].push({ from, to });
 });
+
+void web_merge_shortcut(unsigned from, unsigned to)
+{
+    for (size_t i = 0; i < N_ELEMENTS(ammo_defaults); i++) {
+        if (ammo_defaults[i].serial == from) ammo_defaults[i].serial = to;
+    }
+    publish_shortcut_merge(from, to);
+}
+
+EM_ASYNC_JS(void, read_ammo_defaults, (const char *slot, const char *path, int *positions, int count), {
+    const values = await Module['readAmmoDefaults'](UTF8ToString(slot).split("/").pop(), UTF8ToString(path), count);
+    HEAP32.set(values, positions >>> 2);
+});
+
+void web_load_ammo_defaults(const char *path)
+{
+    int positions[N_ELEMENTS(ammo_defaults)] = { 0 };
+    if (path) read_ammo_defaults(savefile, path, positions, N_ELEMENTS(positions));
+    for (size_t i = 0; i < N_ELEMENTS(ammo_defaults); i++) {
+        struct ammo_default *entry = &ammo_defaults[i];
+        entry->serial = positions[i] ? UINT_MAX : 0;
+        if (positions[i] <= 0) continue;
+        struct object *obj = player->gear;
+        for (int j = 1; obj && j < positions[i]; j++) obj = obj->next;
+        if (obj && obj->tval == entry->tval) entry->serial = item_serial(obj);
+    }
+}
+
+static void ammo_save_positions(int *positions)
+{
+    for (size_t i = 0; i < N_ELEMENTS(ammo_defaults); i++) {
+        unsigned serial = ammo_defaults[i].serial;
+        positions[i] = serial ? -1 : 0;
+        if (!serial || serial == UINT_MAX) continue;
+        int position = 1;
+        for (struct object *obj = player->gear; obj; obj = obj->next, position++) {
+            if (obj->web_serial == serial && obj->tval == ammo_defaults[i].tval) {
+                positions[i] = position;
+                break;
+            }
+        }
+    }
+}
+
+static struct object *default_quiver_stack(const struct ammo_default *entry)
+{
+    for (int i = 0; i < z_info->quiver_size; i++) {
+        struct object *obj = player->upkeep->quiver[i];
+        if (obj && obj->tval == entry->tval && obj->web_serial == entry->serial) return obj;
+    }
+    return NULL;
+}
+
+bool web_missing_default_ammo(int tval)
+{
+    struct ammo_default *entry = ammo_default_for(tval);
+    return entry && entry->serial && !default_quiver_stack(entry);
+}
+
+static bool allow_default_fire(struct object *obj, bool picked)
+{
+    int mode = OPT(player, rogue_like_commands) ? KEYMAP_MODE_ROGUE : KEYMAP_MODE_ORIG;
+    int key = cmd_lookup_key(CMD_FIRE, mode);
+    return (picked || get_item_allow(obj, key, CMD_FIRE, false)) &&
+        get_item_allow(obj, mode == KEYMAP_MODE_ROGUE ? KC_TAB : 'h', CMD_FIRE, true);
+}
+
+bool web_repeat_default_fire(struct command *cmd)
+{
+    struct ammo_default *entry = ammo_default_for(player->state.ammo_tval);
+    struct object *obj;
+    return entry && entry->serial && cmd_get_arg_item(cmd, "item", &obj) == CMD_OK &&
+        obj && default_quiver_stack(entry) == obj && allow_default_fire(obj, false);
+}
+
+bool web_choose_default_ammo(struct object **ammo)
+{
+    struct ammo_default *entry = ammo_default_for(player->state.ammo_tval);
+    if (!entry || !entry->serial) return true;
+
+    cmd_disable_repeat();
+    *ammo = default_quiver_stack(entry);
+    if (*ammo) return allow_default_fire(*ammo, false);
+
+    bool available = has_action_item(obj_can_fire, USE_QUIVER);
+    struct menu *menu = menu_dynamic_new();
+    char title[80];
+    strnfmt(title, sizeof(title), "Default %s unavailable", entry->name);
+    menu->title = title;
+    menu->web_no_keyboard = true;
+    menu->selections = available ? "sc" : "c";
+    if (available) menu_dynamic_add(menu, "Set a new default and fire", 's');
+    menu_dynamic_add(menu, "Clear default and use quiver order", 'c');
+    menu_layout(menu, &SCREEN_REGION);
+    int action = menu_dynamic_select(menu);
+    menu_dynamic_free(menu);
+    if (action == 'c') {
+        entry->serial = 0;
+        web_mark_checkpoint_dirty();
+    } else if (action == 's') {
+        struct object *choice = NULL;
+        if (get_item(&choice, "Set as default and fire which ammunition?", "No suitable ammunition.",
+                CMD_FIRE, obj_can_fire, USE_QUIVER | QUIVER_TAGS) &&
+                choice && object_is_in_quiver(player, choice) && obj_can_fire(choice) &&
+                allow_default_fire(choice, true)) {
+            web_set_default_ammo(choice, false);
+            *ammo = choice;
+            return true;
+        }
+    }
+    return false;
+}
 
 EM_JS(void, send_quick_actions, (bool commanding, int commanded_x, int commanded_y, bool magic,
         bool can_steal, bool can_reshape, bool can_move_house, bool can_trap, bool trap_limit_reached, bool has_breath), {
@@ -1869,8 +2025,7 @@ static char *item_shortcut_id(const struct object *obj, cmd_code command, bool e
 static void add_item_shortcut(struct web_shortcut *list, int first, int *count,
         struct object *obj, cmd_code command)
 {
-    static unsigned next_serial;
-    if (!obj->web_serial) obj->web_serial = ++next_serial;
+    item_serial(obj);
     bool projectile = command == CMD_FIRE || command == CMD_THROW;
     char *id = item_shortcut_id(obj, command, object_is_equipped(player->body, obj));
     for (int j = first; j < *count; j++) {
@@ -3160,8 +3315,8 @@ EM_JS(void, enable_walk_to, (void), {
     Module['inputContext'].mapCell.walkTo = true;
 });
 
-EM_JS(void, enable_fire_actions, (bool nearest), {
-    Module['inputContext'].mapCell.canFire = true;
+EM_JS(void, enable_fire_actions, (bool manual, bool nearest), {
+    Module['inputContext'].mapCell.canFire = !!manual;
     Module['inputContext'].mapCell.canFireNearest = !!nearest;
 });
 
@@ -3265,8 +3420,9 @@ static void describe_map_cell(int x, int y, struct loc grid, bool menu, unsigned
         }
         if (!player->timed[TMD_COMMAND] && player_can_fire(player, false)) {
             bool quiver_ammo = has_action_item(obj_can_fire, USE_QUIVER);
-            if (quiver_ammo || has_action_item(obj_can_fire, USE_INVEN | USE_FLOOR))
-                enable_fire_actions(quiver_ammo && has_fire_target());
+            bool missing = web_missing_default_ammo(player->state.ammo_tval);
+            enable_fire_actions(quiver_ammo || has_action_item(obj_can_fire, USE_INVEN | USE_FLOOR),
+                missing || (quiver_ammo && has_fire_target()));
         }
         for (int dir = DIR_SW; dir <= DIR_NE; dir++) {
             const struct map_action_cell *cell = &nearby[dir];
@@ -3647,7 +3803,10 @@ EM_JS(void, flush_input, (void), {
     Module['flushInput']();
 });
 
-EM_ASYNC_JS(int, persist_profile, (int saved, int outcome, int automatic, int lore_saved, int quitting, const char *path), {
+EM_ASYNC_JS(int, persist_profile, (int saved, int outcome, int automatic, int lore_saved, int quitting,
+        const char *path, const int *positions, int count), {
+    Module['savePath'] = UTF8ToString(path);
+    Module['ammoPositions'] = Array.from(HEAP32.subarray(positions >>> 2, (positions >>> 2) + count));
     Module['saveSlot'] = UTF8ToString(path).split("/").pop();
     return (await Module['persistProfile'](!!saved, !!outcome, !!automatic, !!lore_saved, !!quitting)) ? 1 : 0;
 });
@@ -3658,7 +3817,10 @@ bool web_persist_profile(bool saved)
     bool quitting = player && !player->is_dead && !player->upkeep->playing;
     bool lore_saved = saved && lore_save("lore.txt");
     background_save = false;
-    bool ok = persist_profile(saved, player && player->is_dead, automatic, lore_saved, quitting, savefile);
+    int positions[N_ELEMENTS(ammo_defaults)] = { 0 };
+    if (saved && player && !player->is_dead) ammo_save_positions(positions);
+    bool ok = persist_profile(saved, player && player->is_dead, automatic, lore_saved, quitting,
+        savefile, positions, N_ELEMENTS(positions));
     if (ok && lore_saved && player) {
         checkpoint_energy = player->total_energy;
         checkpoint_shape = player->shape;
