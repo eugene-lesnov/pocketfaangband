@@ -1360,13 +1360,17 @@ EM_JS(void, set_use_item_sections, (int current, const char *path, bool initial)
         .map((label, id) => ({ id, label, active: id === current }));
 });
 
+static int device_failure(const struct object *obj)
+{
+    return object_effect_is_known(obj) ? (9 + get_use_device_chance(obj)) / 10 : -1;
+}
+
 static void append_device_failure(char *detail, size_t size, const struct object *obj)
 {
     if (!obj_can_fail(obj)) return;
     if (detail[0]) my_strcat(detail, " · ", size);
-    if (object_effect_is_known(obj))
-        my_strcat(detail, format("%d%% fail", (9 + get_use_device_chance(obj)) / 10), size);
-    else my_strcat(detail, "? fail", size);
+    int fail = device_failure(obj);
+    my_strcat(detail, fail < 0 ? "? fail" : format("%d%% fail", fail), size);
 }
 
 static void render_use_items(struct menu *menu)
@@ -2128,7 +2132,7 @@ static int collect_shortcuts(struct web_shortcut **out)
 }
 
 EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, int mana,
-        const char *cost, int max_damage,
+        const char *cost, int max_damage, int fail,
         const char *noun, const char *reason, const char *missing, unsigned serial, int amount,
         bool charges, int ready, const char *alternate_id, bool multiple), {
     const word = UTF8ToString(verb);
@@ -2140,7 +2144,8 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
     }
     actions.shortcuts.push({
         id: UTF8ToString(id), action, label: action + " " + UTF8ToString(name), multiple: !!multiple,
-        mana, maxDamage: max_damage, serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
+        mana, maxDamage: max_damage, fail: fail === -2 ? undefined : fail,
+        serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
         cost: cost ? UTF8ToString(cost) : undefined,
         amount: amount < 0 ? (ready === 0 ? "Charging" : "") : ready >= 0 ? ready + "/" + amount + " ready" :
             (charges ? amount + (amount === 1 ? " charge" : " charges") : "×" + amount),
@@ -2159,7 +2164,7 @@ static void publish_shortcuts(void)
         const char *missing = "Not in pack";
         char cost[80];
         int max_damage = 0;
-        int amount = -1, ready = -1;
+        int amount = -1, ready = -1, fail = -2;
         bool charges = false;
         if (entry->spell) {
             const struct class_spell *spell = entry->spell;
@@ -2167,6 +2172,7 @@ static void publish_shortcuts(void)
             strnfmt(cost, sizeof(cost), "Mana %d", spell->smana);
             max_damage = web_spell_cost(cost, sizeof(cost), spell);
             missing = "Not learned";
+            if (obj && !entry->multiple) fail = spell_chance(spell->sidx);
         } else {
             object_desc(name, sizeof(name), obj, ODESC_SINGULAR | (entry->multiple ? 0 : ODESC_COMBAT), player);
             if (entry->command == CMD_ACTIVATE) {
@@ -2183,6 +2189,9 @@ static void publish_shortcuts(void)
                 amount = entry->count;
                 if (tval_is_rod(obj)) ready = amount - number_charging(obj);
             }
+            if (!entry->multiple && !entry->reason && entry->command != CMD_FIRE && entry->command != CMD_THROW &&
+                    ready != 0 && !(charges && amount == 0) && obj_can_fail(obj))
+                fail = device_failure(obj);
             if (obj->note) {
                 const char *note = quark_str(obj->note);
                 my_strcat(name, format(" {%s}", note), sizeof(name));
@@ -2192,7 +2201,7 @@ static void publish_shortcuts(void)
         if (entry->command == CMD_THROW && !entry->reason && !entry->multiple && tval_is_melee_weapon(obj))
             alternate_id = item_shortcut_id(obj, CMD_THROW, !object_is_equipped(player->body, obj));
         add_shortcut(entry->id, cmd_verb(entry->command), name, entry->spell ? entry->spell->smana : -1,
-            entry->spell ? cost : NULL, max_damage,
+            entry->spell ? cost : NULL, max_damage, fail,
             entry->spell ? entry->spell->realm->spell_noun : NULL, entry->reason, missing,
             entry->spell || entry->multiple ? 0 : obj->web_serial, amount, charges, ready, alternate_id,
             entry->multiple);
