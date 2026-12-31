@@ -2142,13 +2142,17 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
         const singular = UTF8ToString(noun);
         actions.spellGroup = singular[0].toUpperCase() + singular.slice(1) + "s";
     }
+    let quantity = "";
+    if (ready >= 0 && amount > 1) quantity = ready + "/" + amount + " ready";
+    else if (ready >= 0) quantity = ready ? "Ready" : "Charging";
+    else if (charges) quantity = amount + (amount === 1 ? " charge" : " charges");
+    else if (amount >= 0) quantity = "×" + amount;
     actions.shortcuts.push({
         id: UTF8ToString(id), action, label: action + " " + UTF8ToString(name), multiple: !!multiple,
         mana, maxDamage: max_damage, fail: fail === -2 ? undefined : fail,
         serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
         cost: cost ? UTF8ToString(cost) : undefined,
-        amount: amount < 0 ? (ready === 0 ? "Charging" : "") : ready >= 0 ? ready + "/" + amount + " ready" :
-            (charges ? amount + (amount === 1 ? " charge" : " charges") : "×" + amount),
+        amount: quantity,
         reason: reason ? UTF8ToString(reason) : "", missing: UTF8ToString(missing),
     });
 });
@@ -2262,9 +2266,11 @@ EMSCRIPTEN_KEEPALIVE void web_shortcut_choices(int first)
                 my_strcpy(detail, obj->timeout ? "Equipped · Charging" : "Equipped · Ready", sizeof(detail));
             else if (tval_can_have_charges(obj) && object_flavor_is_aware(obj))
                 strnfmt(detail, sizeof(detail), "%d charge%s", obj->pval, PLURAL(obj->pval));
-            else if (tval_is_rod(obj))
-                strnfmt(detail, sizeof(detail), "%d/%d ready", entry->count - number_charging(obj), entry->count);
-            else
+            else if (tval_is_rod(obj)) {
+                int ready = entry->count - number_charging(obj);
+                if (entry->count == 1) my_strcpy(detail, ready ? "Ready" : "Charging", sizeof(detail));
+                else strnfmt(detail, sizeof(detail), "%d/%d ready", ready, entry->count);
+            } else
                 strnfmt(detail, sizeof(detail), "×%d", entry->count);
             if (!projectile) append_device_failure(detail, sizeof(detail), obj);
             description = projectile ? object_info(obj, OINFO_NONE) : web_item_effect(obj);
