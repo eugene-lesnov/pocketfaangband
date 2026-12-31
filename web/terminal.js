@@ -6094,11 +6094,13 @@ function renderShortcut(element, { binding, pin }, index, available) {
         element.dataset.value = command ? binding : binding.id;
     }
     const title = [pin ? "Pinned" : "", name, detail].filter(Boolean).join(" · ");
-    if (pinned && element.title === title && !choice?.maxDamage) return;
+    if (pinned && element.title === title && !choice?.maxDamage && !choice?.pinLabel) return;
     element.title = title;
     element.setAttribute("aria-label", title);
     const label = document.createElement("span");
-    label.textContent = shortcutCaption(choice ?? binding);
+    const compact = pinned && choice?.pinLabel && !world.quickActions.shortcuts.some(other =>
+        other.pinLabel === choice.pinLabel && other.label !== choice.label);
+    label.textContent = compact ? choice.pinLabel : shortcutCaption(choice ?? binding);
     element.replaceChildren(label);
     const hint = command && !key ? abilityKeyHint(binding) : key;
     if (!pinned && hint) addMenuShortcut(element, hint);

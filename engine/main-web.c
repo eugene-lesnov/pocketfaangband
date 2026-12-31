@@ -2134,7 +2134,7 @@ static int collect_shortcuts(struct web_shortcut **out)
 EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, int mana,
         const char *cost, int max_damage, int fail,
         const char *noun, const char *reason, const char *missing, unsigned serial, int amount,
-        bool charges, int ready, const char *alternate_id, bool multiple), {
+        bool charges, int ready, const char *alternate_id, bool multiple, const char *pin_name), {
     const word = UTF8ToString(verb);
     const action = word[0].toUpperCase() + word.slice(1);
     const actions = Module['worldQuickActions'];
@@ -2149,6 +2149,7 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
     else if (amount >= 0) quantity = "×" + amount;
     actions.shortcuts.push({
         id: UTF8ToString(id), action, label: action + " " + UTF8ToString(name), multiple: !!multiple,
+        pinLabel: pin_name ? action + " " + UTF8ToString(pin_name) : undefined,
         mana, maxDamage: max_damage, fail: fail === -2 ? undefined : fail,
         serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
         cost: cost ? UTF8ToString(cost) : undefined,
@@ -2165,6 +2166,7 @@ static void publish_shortcuts(void)
         struct web_shortcut *entry = &list[i];
         const struct object *obj = entry->item;
         char name[256];
+        char pin_name[256] = "";
         const char *missing = "Not in pack";
         char cost[80];
         int max_damage = 0;
@@ -2181,7 +2183,10 @@ static void publish_shortcuts(void)
             object_desc(name, sizeof(name), obj, ODESC_SINGULAR | (entry->multiple ? 0 : ODESC_COMBAT), player);
             if (entry->command == CMD_ACTIVATE) {
                 missing = "Not equipped";
-                if (!entry->multiple && obj->timeout) ready = 0;
+                if (!entry->multiple) {
+                    object_desc(pin_name, sizeof(pin_name), obj, ODESC_SINGULAR, player);
+                    if (obj->timeout) ready = 0;
+                }
             } else if (entry->command == CMD_FIRE || entry->command == CMD_THROW) {
                 missing = "Not available";
                 if (!entry->multiple) amount = entry->count;
@@ -2197,8 +2202,9 @@ static void publish_shortcuts(void)
                     ready != 0 && !(charges && amount == 0) && obj_can_fail(obj))
                 fail = device_failure(obj);
             if (obj->note) {
-                const char *note = quark_str(obj->note);
-                my_strcat(name, format(" {%s}", note), sizeof(name));
+                const char *note = format(" {%s}", quark_str(obj->note));
+                my_strcat(name, note, sizeof(name));
+                if (pin_name[0]) my_strcat(pin_name, note, sizeof(pin_name));
             }
         }
         char *alternate_id = NULL;
@@ -2208,7 +2214,7 @@ static void publish_shortcuts(void)
             entry->spell ? cost : NULL, max_damage, fail,
             entry->spell ? entry->spell->realm->spell_noun : NULL, entry->reason, missing,
             entry->spell || entry->multiple ? 0 : obj->web_serial, amount, charges, ready, alternate_id,
-            entry->multiple);
+            entry->multiple, pin_name[0] ? pin_name : NULL);
         string_free(alternate_id);
         string_free(entry->id);
     }
