@@ -6032,6 +6032,12 @@ const pinSize = new ResizeObserver(entries => {
         const status = target.querySelector("small");
         if (!status || !contentRect.width) continue;
         const label = target.firstElementChild;
+        if (status.dataset.ammo) {
+            status.textContent = status.dataset.ammo;
+            if (status.offsetHeight > 1.5 * parseFloat(getComputedStyle(status).lineHeight)) {
+                status.replaceChildren(status.dataset.stack, document.createElement("br"), status.dataset.ego);
+            }
+        }
         const fail = target.querySelector(".shortcut-fail");
         const damage = status.querySelector(".shortcut-damage");
         target.classList.remove("two-line-cost");
@@ -6110,8 +6116,14 @@ function renderShortcut(element, { binding, pin }, index, available) {
         if (stacked) status.className = "shortcut-cost";
         if (reason || ammo?.warning) status.classList.add("shortcut-warning");
         if (!stacked) status.textContent = pinned ? "\u2060" + detail : detail;
-        else if (ammo) status.textContent = fireAmmoLabel(ammo, !pinned);
-        else if (pinned && reason) status.textContent = reason;
+        else if (ammo) {
+            status.textContent = detail;
+            if (pinned && ammo.ego) {
+                status.dataset.ammo = detail;
+                status.dataset.stack = fireAmmoLabel(ammo, false);
+                status.dataset.ego = ammo.ego;
+            }
+        } else if (pinned && reason) status.textContent = reason;
         else {
             const parts = costs ?? [choice?.amount];
             if (selection && pinned && choice.maxDamage) {
