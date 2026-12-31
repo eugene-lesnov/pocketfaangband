@@ -1904,7 +1904,7 @@ static struct object *default_quiver_stack(const struct ammo_default *entry)
 {
     for (int i = 0; i < z_info->quiver_size; i++) {
         struct object *obj = player->upkeep->quiver[i];
-        if (obj && obj->tval == entry->tval && obj->web_serial == entry->serial) return obj;
+        if (obj && obj->tval == entry->tval && (!entry->serial || obj->web_serial == entry->serial)) return obj;
     }
     return NULL;
 }
@@ -1934,10 +1934,11 @@ bool web_repeat_default_fire(struct command *cmd)
 bool web_choose_default_ammo(struct object **ammo)
 {
     struct ammo_default *entry = ammo_default_for(player->state.ammo_tval);
-    if (!entry || !entry->serial) return true;
+    if (!entry) return true;
+    *ammo = default_quiver_stack(entry);
+    if (!entry->serial) return true;
 
     cmd_disable_repeat();
-    *ammo = default_quiver_stack(entry);
     if (*ammo) return allow_default_fire(*ammo, false);
 
     bool available = has_action_item(obj_can_fire, USE_QUIVER);
@@ -2456,6 +2457,28 @@ static bool can_move_house(void)
 
 static void publish_abilities(void);
 
+EM_JS(void, send_fire_ammo, (const char *name, const char *ego, int count, const char *warning), {
+    Module['worldQuickActions'].fireAmmo = warning ? { warning: UTF8ToString(warning) } :
+        { name: UTF8ToString(name), ego: ego ? UTF8ToString(ego) : "", count };
+});
+
+static void publish_fire_ammo(void)
+{
+    struct ammo_default *entry = ammo_default_for(player->state.ammo_tval);
+    if (!entry || !equipped_item_by_slot_name(player, "shooting")) {
+        send_fire_ammo(NULL, NULL, 0, "Nothing to fire with");
+        return;
+    }
+    const struct object *ammo = default_quiver_stack(entry);
+    if (!ammo) {
+        send_fire_ammo(NULL, NULL, 0, entry->serial ? "Default unavailable" : "No ammunition");
+        return;
+    }
+    char name[80];
+    object_kind_name(name, sizeof(name), ammo->known->kind, false);
+    send_fire_ammo(name, ammo->known->ego ? ammo->known->ego->name : NULL, ammo->number, NULL);
+}
+
 static void publish_quick_actions(void)
 {
     const struct monster *controlled = player->timed[TMD_COMMAND] ? get_commanded_monster() : NULL;
@@ -2468,6 +2491,7 @@ static void publish_quick_actions(void)
     if (!player->timed[TMD_COMMAND]) {
         publish_abilities();
         publish_shortcuts();
+        publish_fire_ammo();
     }
 }
 

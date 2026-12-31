@@ -2876,7 +2876,7 @@ index 0e3c260..c367f8e 100644
  	/* Find first eligible ammo in the quiver */
 +#ifdef __EMSCRIPTEN__
 +	if (!web_choose_default_ammo(&ammo)) return;
-+	bool use_default = ammo != NULL;
++	bool use_default = ammo && web_is_default_ammo(ammo);
 +#endif
 -	for (i = 0; i < z_info->quiver_size; i++) {
 +	for (i = 0; !ammo && i < z_info->quiver_size; i++) {
