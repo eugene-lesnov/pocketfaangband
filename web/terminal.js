@@ -6064,6 +6064,18 @@ const pinSize = new ResizeObserver(entries => {
     }
 });
 
+const deviceLabelSize = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+        if (!contentRect.width) continue;
+        const count = target.querySelector(".device-count");
+        count.hidden = true;
+        const height = target.scrollHeight;
+        if (height - target.clientHeight > parseFloat(getComputedStyle(target).lineHeight) / 2) continue;
+        count.hidden = false;
+        count.hidden = target.scrollHeight > height || target.scrollWidth > target.clientWidth;
+    }
+});
+
 function renderShortcut(element, { binding, pin }, index, available) {
     const command = shortcutCommands.get(binding);
     const action = command ?? shortcutCommands.get(shortcutGroups.get(binding.action));
@@ -6093,7 +6105,8 @@ function renderShortcut(element, { binding, pin }, index, available) {
         element.dataset.input = command ? "ability" : "shortcut";
         element.dataset.value = command ? binding : binding.id;
     }
-    const title = [pin ? "Pinned" : "", name, detail].filter(Boolean).join(" · ");
+    const devices = choice?.devices > 1 ? " ×" + choice.devices : "";
+    const title = [pin ? "Pinned" : "", name + devices, detail].filter(Boolean).join(" · ");
     if (pinned && element.title === title && !choice?.maxDamage && !choice?.pinLabel) return;
     element.title = title;
     element.setAttribute("aria-label", title);
@@ -6101,6 +6114,14 @@ function renderShortcut(element, { binding, pin }, index, available) {
     const compact = pinned && choice?.pinLabel && !world.quickActions.shortcuts.some(other =>
         other.pinLabel === choice.pinLabel && other.label !== choice.label);
     label.textContent = compact ? choice.pinLabel : shortcutCaption(choice ?? binding);
+    if (devices) {
+        const count = document.createElement("span");
+        count.className = "device-count";
+        count.textContent = devices;
+        count.hidden = true;
+        label.append(count);
+        deviceLabelSize.observe(label);
+    }
     element.replaceChildren(label);
     const hint = command && !key ? abilityKeyHint(binding) : key;
     if (!pinned && hint) addMenuShortcut(element, hint);

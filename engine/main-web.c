@@ -2134,7 +2134,7 @@ static int collect_shortcuts(struct web_shortcut **out)
 EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, int mana,
         const char *cost, int max_damage, int fail,
         const char *noun, const char *reason, const char *missing, unsigned serial, int amount,
-        bool charges, int ready, const char *alternate_id, bool multiple, const char *pin_name), {
+        int devices, int ready, const char *alternate_id, bool multiple, const char *pin_name), {
     const word = UTF8ToString(verb);
     const action = word[0].toUpperCase() + word.slice(1);
     const actions = Module['worldQuickActions'];
@@ -2145,7 +2145,7 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
     let quantity = "";
     if (ready >= 0 && amount > 1) quantity = ready + "/" + amount + " ready";
     else if (ready >= 0) quantity = ready ? "Ready" : "Charging";
-    else if (charges) quantity = amount + (amount === 1 ? " charge" : " charges");
+    else if (devices && amount >= 0) quantity = amount + (amount === 1 ? " charge" : " charges");
     else if (amount >= 0) quantity = "×" + amount;
     actions.shortcuts.push({
         id: UTF8ToString(id), action, label: action + " " + UTF8ToString(name), multiple: !!multiple,
@@ -2153,7 +2153,7 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
         mana, maxDamage: max_damage, fail: fail === -2 ? undefined : fail,
         serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
         cost: cost ? UTF8ToString(cost) : undefined,
-        amount: quantity,
+        amount: quantity, devices,
         reason: reason ? UTF8ToString(reason) : "", missing: UTF8ToString(missing),
     });
 });
@@ -2171,7 +2171,7 @@ static void publish_shortcuts(void)
         char cost[80];
         int max_damage = 0;
         int amount = -1, ready = -1, fail = -2;
-        bool charges = false;
+        int devices = 0;
         if (entry->spell) {
             const struct class_spell *spell = entry->spell;
             my_strcpy(name, spell->name, sizeof(name));
@@ -2191,15 +2191,15 @@ static void publish_shortcuts(void)
                 missing = "Not available";
                 if (!entry->multiple) amount = entry->count;
                 if (object_is_equipped(player->body, obj)) my_strcat(name, " (equipped)", sizeof(name));
-            } else if (!entry->multiple && tval_can_have_charges(obj) && object_flavor_is_aware(obj)) {
-                charges = true;
-                amount = obj->pval;
+            } else if (!entry->multiple && tval_can_have_charges(obj)) {
+                devices = entry->count;
+                if (object_flavor_is_aware(obj)) amount = obj->pval;
             } else if (!entry->multiple) {
                 amount = entry->count;
                 if (tval_is_rod(obj)) ready = amount - number_charging(obj);
             }
             if (!entry->multiple && !entry->reason && entry->command != CMD_FIRE && entry->command != CMD_THROW &&
-                    ready != 0 && !(charges && amount == 0) && obj_can_fail(obj))
+                    ready != 0 && !(devices && amount == 0) && obj_can_fail(obj))
                 fail = device_failure(obj);
             if (obj->note) {
                 const char *note = format(" {%s}", quark_str(obj->note));
@@ -2213,7 +2213,7 @@ static void publish_shortcuts(void)
         add_shortcut(entry->id, cmd_verb(entry->command), name, entry->spell ? entry->spell->smana : -1,
             entry->spell ? cost : NULL, max_damage, fail,
             entry->spell ? entry->spell->realm->spell_noun : NULL, entry->reason, missing,
-            entry->spell || entry->multiple ? 0 : obj->web_serial, amount, charges, ready, alternate_id,
+            entry->spell || entry->multiple ? 0 : obj->web_serial, amount, devices, ready, alternate_id,
             entry->multiple, pin_name[0] ? pin_name : NULL);
         string_free(alternate_id);
         string_free(entry->id);
