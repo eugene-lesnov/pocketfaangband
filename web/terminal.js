@@ -404,10 +404,9 @@ const optionDigits = document.querySelector("#option-digits");
 const rest = document.querySelector("#rest");
 const keyboard = document.querySelector("#keyboard");
 const keyboardUtilities = document.querySelector("#keyboard-utilities");
-const keyboardToggle = document.querySelector("#keyboard-toggle");
-const keyboardIcon = keyboardToggle.querySelector(".keyboard-icon");
-mapKeyboardToggle.append(keyboardIcon.cloneNode(true));
-
+const storeMore = document.querySelector("#store-more");
+const storeCommands = document.querySelector("#store-commands");
+const keyboardIcon = mapKeyboardToggle.querySelector(".keyboard-icon");
 const specialKeys = new Map([
     ["Enter", 13], ["Backspace", 8], ["Escape", 27], ["Save", 19], ["SaveAndQuit", 24], ["Tab", 9], ["Ctrl+I", 9],
     ["ArrowDown", 0x80], ["ArrowLeft", 0x81], ["ArrowRight", 0x82], ["ArrowUp", 0x83],
@@ -1069,7 +1068,7 @@ function fitWorldMap(view) {
     const width = gridElement.offsetWidth;
     const height = gridElement.offsetHeight;
     const area = mapArea(screen);
-    const bottom = mapCellActions.hidden ? area.bottom : Math.min(area.bottom, mapCellActions.getBoundingClientRect().top);
+    const bottom = selectedMapCell() ? Math.min(area.bottom, mapCellActions.getBoundingClientRect().top) : area.bottom;
     const available = bottom > area.top + 2 ? bottom - area.top : area.height;
     const scale = (w, h) => Math.min((w - 2) / width, (h - 2) / height, mapScales[0]);
     let x = screen.width / 2;
@@ -1124,7 +1123,7 @@ function updateViewZoom(view) {
         if (mapScales[index] <= view.fitScale) view.fit = true;
     }
     const fitted = canFit && view.fit;
-    const zoomDisabled = mode === "overview";
+    const zoomDisabled = mode === "overview" || playerSheetOpen();
     viewport.classList.toggle("fit-map", Boolean(fitted));
     viewport.style.setProperty("--zoom", fitted ? 1 : mapScales[index]);
     if (fitted && view === views.map) fitWorldMap(view);
@@ -1219,7 +1218,7 @@ function updatePinnedLists() {
     if (!sections?.length && pinnedLists.hidden && !renderedSummary) return;
     if (!sections?.length || activeView !== views.map || activeView.viewport.hidden || mode !== "command" ||
         !context.worldView || world.quickActions?.commanding || running || !stopAction.hidden ||
-        !messagePause.hidden || openPanel || mapDirectionAction || !mapCellActions.hidden ||
+        !messagePause.hidden || (openPanel && !isShortcutPanel()) || mapDirectionAction || selectedMapCell() ||
         !picker.hidden || !unavailableScreen.hidden || stopped) {
         pinnedLists.hidden = true;
         if (!sections?.length && renderedSummary) {
@@ -1229,7 +1228,7 @@ function updatePinnedLists() {
         }
         return;
     }
-    monsterSummary.disabled = saving || deletingSave || applyingUpdate || !mapLists.hidden || keyboardOpen;
+    monsterSummary.disabled = saving || deletingSave || applyingUpdate || !mapLists.hidden || keyboardOpen || playerSheetOpen();
     renderMonsterSummary(sections);
     positionPinnedLists();
 }
@@ -1964,6 +1963,10 @@ function isShortcutPanel() {
         ["shortcuts", "addShortcut", "shortcutCommands", "shortcutItems"].includes(openPanel);
 }
 
+function playerSheetOpen() {
+    return isShortcutPanel() || (!mapCellActions.hidden && context.mapCell?.here);
+}
+
 function updateMenuSheet() {
     const shortcuts = isShortcutPanel();
     if (shortcuts !== !shortcutSheet.hidden) {
@@ -2090,7 +2093,7 @@ function updateControls() {
     const editableName = liveCharacter && context.nameMaxBytes !== undefined;
     const editingName = !characterNameEditor.hidden;
     const canOpenKeyboard = unavailableScreen.hidden && !openPanel && !context.postmortem &&
-        (mode === "command" || mode === "key" || isLooking() || (mode === "menu" && menu?.store && !menu.noKeyboard));
+        (mode === "command" || mode === "key" || isLooking());
     const showKeyboard = keyboardOpen && canOpenKeyboard && !exploring && !walkingRoute;
     const stopVisible = running || !stopAction.hidden;
     const targeting = (isTargeting() || isDirectionPrompt() || !!mapDirectionAction) && !openPanel && !stopVisible;
@@ -2206,17 +2209,18 @@ function updateMapControls(disabled, showKeyboard, stopVisible) {
     setActions(openShortcuts, showQuickActions, disabled || stopVisible);
     openShortcuts.setAttribute("aria-expanded", String(isShortcutPanel()));
     if (focusStop) stopAction.focus({ preventScroll: true });
-    setActions(openMenu, !zoom.hidden && mode !== "overview" && !isLooking(), disabled || !command || !!openPanel || stopVisible);
+    setActions(openMenu, !zoom.hidden && mode !== "overview" && !isLooking(), commandsDisabled || !command || !!openPanel);
     openMapLists.hidden = zoom.hidden || mode === "overview";
-    openMapLists.disabled = disabled || !mapCommandsAvailable || !context.worldView || !!mapDirectionAction;
+    openMapLists.disabled = commandsDisabled || !mapCommandsAvailable || !context.worldView || !!mapDirectionAction;
     openFullMap.hidden = !canOpenFullMap(activeView) || !context.worldView || stopVisible;
-    openFullMap.disabled = disabled || openFullMap.hidden;
+    openFullMap.disabled = commandsDisabled || openFullMap.hidden;
     updateRegionButton();
     if (openMapLists.hidden || openMapLists.disabled) setMapListsOpen(false);
     mapLists.disabled = openMapLists.disabled;
     heroActions.setAttribute("aria-expanded", String(playerMenu));
     mapCellActions.hidden = mapCellActions.inert = !inspectingCell;
     if (!inspectingCell) return;
+    mapCellActions.classList.toggle("player-actions", playerMenu);
     mapCellActions.disabled = disabled;
     closeMapCellActions.hidden = playerMenu;
     mapActionButtons.hidden = !mapActionButtons.childElementCount;
@@ -2279,6 +2283,7 @@ function getCancelLabel() {
     if (isFailedSaveQuit()) return "Try again";
     if (mode === "confirm") return isActionConfirmation() ? "Cancel" : "No";
     if (openPanel || menu?.useItems !== undefined) return "Back";
+    if (menu?.store && !menu.store.inspectOnly && !menu.store.itemActions && !menu.choice) return "Close";
     if (menu?.pickup || (menu?.selectionTitle && menu.sections?.length && !menu.burden)) {
         return "Cancel";
     }
@@ -2470,13 +2475,13 @@ function updateKeyboardControls(disabled, canOpenKeyboard, showKeyboard, stopVis
     setActions(keyboard, showKeyboard && !stopVisible, disabled);
     updateAimKeyboard();
     setActions(keyboardUtilities, mode === "command" && showKeyboard && !stopVisible, disabled);
-    keyboardToggle.hidden = !canOpenKeyboard || mode !== "menu";
+    storeMore.hidden = mode !== "menu" || !menu?.store || menu.noKeyboard || context.postmortem ||
+        !!openPanel || !unavailableScreen.hidden;
+    if (storeCommands.open && (storeMore.hidden || disabled)) storeCommands.close();
     setActions(mapKeyboardToggle, !zoom.hidden && mode !== "overview",
-        disabled || !canOpenKeyboard || (mode !== "command" && !isLooking()) || stopVisible || !!mapDirectionAction);
-    for (const toggle of [keyboardToggle, mapKeyboardToggle]) {
-        toggle.setAttribute("aria-expanded", String(showKeyboard));
-        toggle.setAttribute("aria-label", showKeyboard ? "Hide keyboard" : "Show keyboard");
-    }
+        disabled || !canOpenKeyboard || playerSheetOpen() || (mode !== "command" && !isLooking()) || stopVisible || !!mapDirectionAction);
+    mapKeyboardToggle.setAttribute("aria-expanded", String(showKeyboard));
+    mapKeyboardToggle.setAttribute("aria-label", showKeyboard ? "Hide keyboard" : "Show keyboard");
 }
 
 function updateAimKeyboard() {
@@ -3018,7 +3023,7 @@ function updateJournal(showHistory) {
     if (!playingGame) lastJournal = undefined;
     else if (entries || exploreStop) lastJournal = { entries, exploreStop };
     else if (!lastJournal && world?.lastMessage) lastJournal = { entries: [world.lastMessage] };
-    const history = showHistory && !entries && !exploreStop && !!lastJournal &&
+    const history = showHistory && !mainView.classList.contains("shop-view") && !entries && !exploreStop && !!lastJournal &&
         !isTargeting() && !isDirectionPrompt() && !mapDirectionAction;
     if (history) ({ entries, exploreStop } = lastJournal);
     const onMap = playingGame && showHistory && (mode === "command" || running) && main.classList.contains("in-world") &&
@@ -4031,7 +4036,7 @@ function handleWorkerMessage({ data }) {
                     request: data.request, mouseAvailable: finePointer.matches });
                 break;
             }
-            if (data.mode === "command" || !data.playing) inventoryView = undefined;
+            if (data.mode === "command" || data.menu?.store || !data.playing) inventoryView = undefined;
             const returningToInventory = !!data.menu?.burden && !wasInventory && inventoryView &&
                 data.menu.sections.some((section) => section.id === inventoryView.section);
             if (returningToInventory) {
@@ -5681,7 +5686,7 @@ main.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary) return;
     dismissedMapActionsOnPress = false;
     if (mapCellActions.hidden || mapCellActions.contains(event.target) || heroActions.contains(event.target)) return;
-    if (controlRow.contains(event.target) && event.target.closest("button:disabled")) return;
+    if (event.target.closest("button:disabled")) return;
     const onMap = views.map.viewport.contains(event.target);
     dismissedMapActionsOnPress = onMap;
     mapDirectionAction = undefined;
@@ -7624,11 +7629,42 @@ function toggleKeyboard() {
     updateControls();
     if (activeView !== views.map || isLooking()) centerPending = true;
     draw();
-    const trigger = mode === "command" || isLooking() ? mapKeyboardToggle : keyboardToggle;
-    (keyboardOpen ? keyboard.querySelector("button") : trigger)?.focus({ preventScroll: true });
+    (keyboardOpen ? keyboard.querySelector("button") : mapKeyboardToggle)?.focus({ preventScroll: true });
 }
 
-keyboardToggle.addEventListener("click", toggleKeyboard);
+function positionStoreCommands() {
+    const dock = controls.getBoundingClientRect();
+    storeCommands.style.setProperty("--dock-height", dock.height + "px");
+    storeCommands.style.right = document.documentElement.clientWidth - dock.right + "px";
+    storeCommands.style.width = `min(30rem, ${dock.width}px)`;
+}
+
+const storeDockSize = new ResizeObserver(positionStoreCommands);
+
+storeMore.addEventListener("click", () => {
+    const commands = ["pack", "equipment", "quiver", "browse", "wear", "takeoff",
+        "knowledge", "inscribe", "uninscribe", "ignore"];
+    const list = storeCommands.querySelector(".action-buttons");
+    list.replaceChildren(...commands.map(id => makeActionCommand(shortcutCommands.get(id), menu.store.roguelike)));
+    positionStoreCommands();
+    storeDockSize.observe(controls);
+    storeMore.setAttribute("aria-expanded", "true");
+    storeCommands.showModal();
+    list.scrollTop = 0;
+});
+
+storeCommands.addEventListener("close", () => {
+    storeDockSize.disconnect();
+    storeMore.setAttribute("aria-expanded", "false");
+});
+
+storeCommands.addEventListener("click", event => {
+    event.stopPropagation();
+    const button = event.target.closest("button[data-key]");
+    if (event.target === storeCommands || button) storeCommands.close();
+    if (button) sendInput({ type: "key", code: keyCode(button.dataset.key) });
+});
+
 bindMapControl(mapKeyboardToggle, async () => {
     if (keyboard.inert) return;
     if (keyboardOpen && !reducedMotion.matches) {
@@ -8541,6 +8577,22 @@ document.addEventListener("keydown", (event) => {
         return;
     }
     cancelMapSwipe();
+    if (storeCommands.open) {
+        const buttons = [...storeCommands.querySelectorAll("button")];
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            const index = buttons.indexOf(document.activeElement);
+            buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+        } else if (!event.repeat && !event.metaKey && !event.altKey) {
+            const key = event.ctrlKey ? "Ctrl+" + event.key.toUpperCase() : event.key;
+            const command = buttons.find(button => button.dataset.key === key);
+            if (command) {
+                event.preventDefault();
+                command.click();
+            }
+        }
+        return;
+    }
     if (saveErrorDialog.open || deleteSaveDialog.open || recoveryDialog.open || importSaveDialog.open || exportSaveDialog.open ||
         journalDialog.open || messageDialog.open || monsterDialog.open) return;
     if (menu?.search || event.target === knowledgeSearch) {
