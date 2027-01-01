@@ -520,7 +520,7 @@ const shortcutGroups = new Map([
 const implicitShortcutActions = new Set(["Cast", "Quaff", "Eat", "Read", "Aim", "Use", "Zap"]);
 
 const panelTitles = { menu: "Menu", commands: "Commands", controls: "Controls", theme: "Theme",
-    dangerIndicator: "Danger indicator",
+    dangerIndicator: "Danger indicator", mapZoom: "Map zoom",
     shortcutCommands: "Commands", shortcutItems: "Items", addShortcut: "Add shortcut",
     shortcuts: "Shortcuts", tiles: "Tiles", character: "Character" };
 const screenTitles = new Map([
@@ -694,7 +694,7 @@ for (const saved of Object.values(preferences.shortcuts)) {
 function loadPreferences() {
     const defaults = {
         mapButtonSide: "left", dangerIndicator: "all", runDistance: defaultRunDistance, tiles: 0, lastSave: "",
-        useCategories: {}, shortcuts: {}, expandedMenus: {},
+        asciiZoom: 0, tileZoom: 0, useCategories: {}, shortcuts: {}, expandedMenus: {},
     };
     try {
         const saved = JSON.parse(localStorage.getItem(preferencesKey));
@@ -714,6 +714,9 @@ function loadPreferences() {
         const { min, max, step } = runDistanceRange;
         if (saved.runDistance < min || saved.runDistance > max || (saved.runDistance - min) % step !== 0)
             saved.runDistance = defaults.runDistance;
+        for (const key of ["asciiZoom", "tileZoom"]) {
+            if (!mapScales.includes(saved[key])) saved[key] = 0;
+        }
         if (!graphicsModes.has(saved.tiles)) saved.tiles = defaults.tiles;
         if (!Object.hasOwn(dangerIndicatorNames, saved.dangerIndicator)) saved.dangerIndicator = defaults.dangerIndicator;
         if (!saved.useCategories || Array.isArray(saved.useCategories)) saved.useCategories = {};
@@ -788,6 +791,7 @@ function draw() {
                 view.gridElement.style.setProperty("--rows", source.height);
             }
             if (graphicsChanged) {
+                if (map && Boolean(source.graphicsMode) !== Boolean(view.rendered?.graphicsMode)) view.fit = false;
                 view.gridElement.classList.toggle("tiles",
                     Boolean(graphicsModes.get(source.graphicsMode)?.atlas && source.terrainAttributes));
             }
@@ -1017,6 +1021,14 @@ function centerCell(view, cell, companion, keepVisible) {
     viewport.scrollTop += bounds.top - area.top - viewport.clientTop + y * cellHeight - area.height / 2;
 }
 
+function zoomPreference() {
+    return views.map.frame?.graphicsMode ? "tileZoom" : "asciiZoom";
+}
+
+function zoomLabel(scale) {
+    return scale ? `${scale * 100}%` : "Automatic";
+}
+
 function regularMap() {
     return mode === "command" && !openPanel && !context.mapCell && !mapDirectionAction &&
         keyboard.hidden && picker.hidden && messagePause.hidden && saveStatus.hidden &&
@@ -1027,7 +1039,11 @@ function updateMapScale(view) {
     view.zoomPending = true;
     if (!regularMap() || view.fit) return;
     view.zoomPending = false;
-    if (view.manualZoom) return;
+    const manual = preferences[zoomPreference()];
+    if (manual) {
+        view.zoom = mapScales.indexOf(manual);
+        return;
+    }
     const { viewport, gridElement, grid } = view;
     const tiles = gridElement.classList.contains("tiles");
     const width = viewport.clientWidth;
@@ -1224,7 +1240,10 @@ function changeZoom(step, point) {
         }
         activeView.fit = false;
         activeView.zoom = next;
-        if (activeView === views.map && regularMap()) activeView.manualZoom = true;
+        if (activeView === views.map && regularMap()) {
+            preferences[zoomPreference()] = mapScales[next];
+            savePreferences();
+        }
         recenterView();
     }
     return false;
@@ -1935,6 +1954,11 @@ function closeInputPanel(closeKeyboard = true) {
     if (openPanel === "shortcuts" && shortcutTools) {
         const { index, mode } = shortcutTools;
         showShortcutTools(index, mode === "replace" ? undefined : "close");
+        return true;
+    }
+    if (openPanel === "mapZoom") {
+        showPanel("theme", openMenu);
+        actionsScreen.querySelector('[data-panel="mapZoom"]').focus();
         return true;
     }
     if (menuView && openPanel && panelTrigger === openMenu) {
@@ -6622,12 +6646,13 @@ function renderActionsPanel() {
         worker.postMessage({ type: "shortcut-choices", request, action: openPanel });
         return;
     }
-    if (openPanel === "controls" || openPanel === "theme" || openPanel === "dangerIndicator") {
+    if (["controls", "theme", "dangerIndicator", "mapZoom"].includes(openPanel)) {
         const theme = openPanel === "theme";
         const layout = openPanel === "controls";
-        const preference = layout ? "mapButtonSide" : openPanel;
+        const mapZoom = openPanel === "mapZoom";
+        const preference = mapZoom ? zoomPreference() : layout ? "mapButtonSide" : openPanel;
         const label = document.createElement("h3");
-        label.textContent = layout ? "Control layout" : theme ? "Appearance" : panelTitles.dangerIndicator;
+        label.textContent = layout ? "Control layout" : theme ? "Appearance" : panelTitles[openPanel];
         label.hidden = !layout;
         const choices = document.createElement("div");
         choices.className = "setting-choices";
@@ -6635,7 +6660,8 @@ function renderActionsPanel() {
         choices.setAttribute("aria-label", label.textContent);
         const selected = theme ? atlasTheme.choice : preferences[preference];
         const names = layout ? layoutByMapButtonSide : theme ? themeNames : dangerIndicatorNames;
-        for (const [value, name] of Object.entries(names)) {
+        const options = mapZoom ? [0, ...mapScales].map(scale => [scale, zoomLabel(scale)]) : Object.entries(names);
+        for (const [value, name] of options) {
             const button = makeButton(name);
             if (theme) button.dataset.theme = value;
             button.setAttribute("aria-pressed", String(selected === value));
@@ -6645,7 +6671,14 @@ function renderActionsPanel() {
                     return;
                 }
                 preferences[preference] = value;
-                if (layout) main.dataset.mapButtonSide = value;
+                if (mapZoom) {
+                    const view = views.map;
+                    view.fit = false;
+                    view.zoomLayout = undefined;
+                    view.zoomPending = true;
+                    if (value) view.zoom = mapScales.indexOf(value);
+                    recenterView();
+                } else if (layout) main.dataset.mapButtonSide = value;
                 else updateDangerIndicator();
                 savePreferences();
                 for (const choice of choices.children) choice.setAttribute("aria-pressed", String(choice === button));
@@ -6653,6 +6686,18 @@ function renderActionsPanel() {
             choices.append(button);
         }
         actionsScreen.replaceChildren(label, choices);
+        if (theme) {
+            const button = makeButton(panelTitles.mapZoom);
+            button.removeAttribute("aria-label");
+            button.dataset.panel = "mapZoom";
+            button.setAttribute("aria-controls", actionsScreen.id);
+            const current = document.createElement("span");
+            current.className = "setting-value";
+            current.textContent = zoomLabel(preferences[zoomPreference()]);
+            button.append(current);
+            button.onclick = () => showPanel("mapZoom", openMenu);
+            actionsScreen.append(button);
+        }
         if (layout) {
             const row = document.createElement("div");
             row.className = "run-distance";
