@@ -710,6 +710,7 @@ EM_JS(void, start_list, (int graphics_mode, const uint8_t *colors, int count), {
 
 void web_set_list_block(const void *block, bool items)
 {
+    if (items && player->timed[TMD_IMAGE]) return;
     list_block = block;
     list_items = items;
     if (block) start_list(use_graphics, &angband_color_table[0][0], MAX_COLORS);
@@ -2465,7 +2466,7 @@ static bool has_action_item(item_tester eligible, int locations)
 static bool can_cast_at_target(void)
 {
     int locations = USE_INVEN | USE_FLOOR;
-    if (!player_can_cast(player, false)) return false;
+    if (!player->class->magic.total_spells) return false;
     return has_action_item(obj_can_cast_from, locations) ||
         (player_is_shapechanged(player) && has_action_item(book_regains_spell_after_reverting, locations));
 }
@@ -3041,6 +3042,7 @@ static bool has_visible_non_monster_trap(struct chunk *known, struct loc grid)
 
 static struct monster *obvious_map_monster(struct loc grid)
 {
+    if (player->timed[TMD_IMAGE]) return NULL;
     struct monster *mon = square_monster(cave, grid);
     return mon && monster_is_obvious(mon) ? mon : NULL;
 }
@@ -3061,12 +3063,10 @@ bool web_can_equip_light(const struct object *obj)
         (obj->timeout > 0 || of_has(obj->flags, OF_NO_FUEL));
 }
 
-static bool has_fire_target(void)
+static int map_floor_items(struct object **objects, struct loc grid)
 {
-    struct point_set *targets = target_get_monsters(TARGET_KILL, NULL, false);
-    bool available = point_set_size(targets) > 0;
-    point_set_dispose(targets);
-    return available;
+    if (player->timed[TMD_IMAGE] && !loc_eq(grid, player->grid)) return 0;
+    return scan_distant_floor(objects, z_info->floor_size, player, grid);
 }
 
 static unsigned ability_actions(void)
@@ -3103,9 +3103,12 @@ static unsigned player_map_actions(struct loc grid, int object_count)
     }
     if (square_isupstairs(known, grid)) actions |= 1U << MAP_GO_UP;
     if (square_isdownstairs(known, grid)) actions |= 1U << MAP_GO_DOWN;
-    if (!player->timed[TMD_IMAGE] && count_feats(NULL, square_isdiggable, false))
+    if (count_feats(NULL, square_isdiggable, false))
         actions |= 1U << MAP_TUNNEL;
-    if (player_can_study(player, false) && has_action_item(obj_can_study, USE_INVEN | USE_FLOOR))
+    if (player->timed[TMD_IMAGE] && player_has(player, PF_STEAL))
+        actions |= 1U << MAP_STEAL;
+    if (player->class->magic.total_spells && player->upkeep->new_spells &&
+            has_action_item(obj_can_study, USE_INVEN | USE_FLOOR))
         actions |= 1U << MAP_STUDY;
     actions |= ability_actions();
     if (can_change_shape()) actions |= 1U << MAP_CHANGE_SHAPE;
@@ -3118,7 +3121,8 @@ static unsigned trap_actions(struct loc grid)
 {
     struct chunk *known = player->cave;
     unsigned actions = 0;
-    if (player->timed[TMD_BLIND] || player->timed[TMD_CONFUSED] || no_light(player)) return actions;
+    if (player->timed[TMD_BLIND] || player->timed[TMD_CONFUSED] ||
+            player->timed[TMD_IMAGE] || no_light(player)) return actions;
     if (square_isbasicmonstertrap(known, grid)) {
         actions |= 1U << MAP_IMPROVE_TRAP;
     } else if (player_has(player, PF_TRAP) && square_player_trap_allowed(known, grid) &&
@@ -3211,11 +3215,11 @@ static unsigned player_nearby_actions(struct map_action_cell *cells, unsigned un
             continue;
         }
         if (dir != DIR_TARGET) {
-            int count = scan_distant_floor(objects, N_ELEMENTS(objects), player, grid);
+            int count = map_floor_items(objects, grid);
             actions = nearby_map_actions(grid, objects, count);
         }
         cells[dir] = (struct map_action_cell){ x, y, actions };
-        prompt |= seen & actions & terrain;
+        if (!player->timed[TMD_IMAGE]) prompt |= seen & actions & terrain;
         seen |= actions;
     }
     return underfoot | prompt;
@@ -3230,11 +3234,10 @@ static unsigned map_actions(struct loc grid, struct monster *mon, struct object 
         return mon && !player->timed[TMD_IMAGE] ? 1U << MAP_DETAILS : 0;
     if (loc_eq(grid, player->grid)) {
         actions = player_map_actions(grid, object_count);
-        if (!player->timed[TMD_IMAGE])
-            actions |= player_nearby_actions(nearby, nearby_map_actions(grid, objects, object_count));
+        unsigned underfoot = player->timed[TMD_IMAGE] ? 0 : nearby_map_actions(grid, objects, object_count);
+        actions |= player_nearby_actions(nearby, underfoot);
         return actions;
     }
-    if (player->timed[TMD_IMAGE]) return 0;
     bool adjacent = map_cell_adjacent(grid);
     if (mon) {
         actions = 1U << MAP_DETAILS;
@@ -3268,7 +3271,7 @@ static int primary_player_action(unsigned actions, const struct map_action_cell 
 {
     bool blind = player->timed[TMD_BLIND] != 0;
     bool dark = no_light(player);
-    bool can_target = !blind && !dark && !player->timed[TMD_CONFUSED];
+    bool can_target = !blind && !dark && !player->timed[TMD_CONFUSED] && !player->timed[TMD_IMAGE];
 
     if (dark && !blind && !player_has(player, PF_UNLIGHT)) {
         if (actions & (1U << MAP_REFILL)) {
@@ -3456,7 +3459,7 @@ static void describe_map_cell(int x, int y, struct loc grid, bool menu, unsigned
             bool quiver_ammo = has_action_item(obj_can_fire, USE_QUIVER);
             bool missing = web_missing_default_ammo(player->state.ammo_tval);
             enable_fire_actions(quiver_ammo || has_action_item(obj_can_fire, USE_INVEN | USE_FLOOR),
-                missing || (quiver_ammo && has_fire_target()));
+                missing || quiver_ammo);
         }
         for (int dir = DIR_SW; dir <= DIR_NE; dir++) {
             const struct map_action_cell *cell = &nearby[dir];
@@ -3506,7 +3509,7 @@ bool web_map_cell(int x, int y, int gesture)
     bool adjacent = map_cell_adjacent(grid);
     struct monster *mon = obvious_map_monster(grid);
     struct object *objects[z_info->floor_size];
-    int count = scan_distant_floor(objects, N_ELEMENTS(objects), player, grid);
+    int count = map_floor_items(objects, grid);
     struct chunk *known = player->cave;
     if (player->timed[TMD_COMMAND]) {
         struct monster *controlled = get_commanded_monster();
@@ -3585,7 +3588,7 @@ bool web_act_on_map_cell(int x, int y, int action)
     if (action < 0 || action >= MAP_CELL_ACTION_COUNT) return false;
     struct monster *mon = obvious_map_monster(grid);
     struct object *objects[z_info->floor_size];
-    int count = scan_distant_floor(objects, N_ELEMENTS(objects), player, grid);
+    int count = map_floor_items(objects, grid);
     struct map_action_cell nearby[DIR_NE + 1] = { 0 };
     if (!(map_actions(grid, mon, objects, count, false, nearby) & (1U << action))) return false;
     if (action == MAP_LEARN_SPECIALTY) {
@@ -3609,6 +3612,8 @@ bool web_act_on_map_cell(int x, int y, int action)
     cmd_code command = map_action_commands[action];
     int key = cmd_lookup_key(command, keymap);
     if (!key_confirm_command(key)) return false;
+    if (command == CMD_CAST && !player_can_cast_prereq()) return true;
+    if (command == CMD_STUDY && !player_can_study_prereq()) return true;
     struct object *armour = NULL;
     if (action == MAP_BREATHE) {
         armour = dragon_breath_armour();
