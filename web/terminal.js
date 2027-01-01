@@ -801,7 +801,6 @@ function draw() {
             layoutLevel(view, player);
             region = visibleMapRegion(view);
         } else if (map) {
-            if (view.restore) view.zoom = view.restore.zoom;
             updateViewZoom(view);
             const restore = view.restoreCamera;
             view.restoreCamera = undefined;
@@ -975,7 +974,6 @@ function visibleMapRegion(view) {
         view.camera = {
             x: (left + viewport.clientWidth / 2) / bounds.width,
             y: (top + viewport.clientHeight / 2) / bounds.height,
-            zoom: view.zoom, width: bounds.width, height: bounds.height,
         };
     }
     const margin = 2;
