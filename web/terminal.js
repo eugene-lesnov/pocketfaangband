@@ -4165,8 +4165,10 @@ function handleWorkerMessage({ data }) {
                     scroll: pickerList.scrollArea.scrollTop,
                     row: data.context.inventoryRow ?? menuCursor,
                     expanded: pickerExpanded,
-                    height: controls.style.getPropertyValue("--picker-height"),
                 };
+                if (data.menu?.burden && data.menu.sections.some(section => section.active && section.id === inventoryView.section)) {
+                    data.context.sectionPreviews ??= context.sectionPreviews;
+                }
             }
             if (data.mode === "command" && data.playing && inventoryView?.cancelled) {
                 inventoryView.cancelled = false;
@@ -4243,7 +4245,6 @@ function handleWorkerMessage({ data }) {
                 } : context.listView;
             } else if (returningToInventory) {
                 pickerExpanded = inventoryView.expanded;
-                controls.style.setProperty("--picker-height", inventoryView.height);
             } else if (returningList) pickerExpanded = returningList.expanded;
             else if (changed || changedPicker) {
                 pickerExpanded = pickerExpanded && isExpandableList(menu) &&
@@ -5303,6 +5304,25 @@ function moveControlGesture(event) {
 
 let sectionSlide;
 
+function makePreviewButton(row, knowledge = false) {
+    const button = makeMenuButton(row);
+    if (row.visual) button.prepend(menuSymbol(row.visual));
+    if (knowledge || row.opensPage || menu.entryCount !== undefined) button.classList.add("opens-page");
+    else if (menu.burden && row.enabled) button.classList.add("opens-actions");
+    if (knowledge && !row.enabled) {
+        const status = document.createElement("small");
+        status.textContent = "Unavailable";
+        button.append(status);
+    }
+    if (row.price) {
+        const price = document.createElement("span");
+        price.className = "price";
+        price.textContent = row.price;
+        button.append(price);
+    }
+    return button;
+}
+
 function previewMenuItems(next) {
     const id = Number(next.dataset.value);
     const preview = document.querySelector("#menu-list-template").content.cloneNode(true);
@@ -5331,24 +5351,7 @@ function previewMenuItems(next) {
         if (!entries) return;
         empty.hidden = entries.length > 0;
         empty.textContent = noHome ? "You have no home yet." : activeList.empty.textContent;
-        for (const row of entries) {
-            const button = makeMenuButton(row);
-            if (row.visual) button.prepend(menuSymbol(row.visual));
-            if (knowledge || row.opensPage || menu.entryCount !== undefined) button.classList.add("opens-page");
-            else if (menu.burden && row.enabled) button.classList.add("opens-actions");
-            if (knowledge && !row.enabled) {
-                const status = document.createElement("small");
-                status.textContent = "Unavailable";
-                button.append(status);
-            }
-            if (row.price) {
-                const price = document.createElement("span");
-                price.className = "price";
-                price.textContent = row.price;
-                button.append(price);
-            }
-            rows.append(button);
-        }
+        for (const row of entries) rows.append(makePreviewButton(row, knowledge));
     }
     const { items: current, sections } = activeList;
     let page = items;
@@ -7903,21 +7906,35 @@ infoCharacter.addEventListener("click", () => {
 
 function measurePickerHeight() {
     const height = controls.getBoundingClientRect().height;
-    if (menu?.useItems === undefined || !allUseItems || menu.rows.length === allUseItems.length) return height;
+    let lists;
+    if (menu?.burden && context.sectionPreviews) {
+        lists = Object.values(context.sectionPreviews);
+    } else if (menu?.useItems !== undefined && allUseItems && menu.rows.length !== allUseItems.length) {
+        lists = [allUseItems];
+    } else return height;
+
     const { items, rows } = pickerList;
+    if (items.scrollHeight > items.clientHeight) return height;
     const listHeight = items.getBoundingClientRect().height;
-    const allRows = rows.cloneNode(false);
-    allRows.append(...allUseItems.map(row => makeMenuButton(row)));
-    items.append(allRows);
-    const allHeight = allRows.getBoundingClientRect().height;
-    allRows.remove();
-    return height - listHeight + allHeight;
+    const previews = lists.map(entries => {
+        const preview = rows.cloneNode(false);
+        preview.inert = true;
+        for (const row of entries) preview.append(makePreviewButton(row));
+        return preview;
+    });
+    items.append(...previews);
+    const maxHeight = Math.max(listHeight, ...previews.map(preview => preview.getBoundingClientRect().height));
+    for (const preview of previews) preview.remove();
+    return height - listHeight + maxHeight;
 }
+
+let pickerFontSize;
 
 function updatePickerOverflow() {
     if (picker.hidden) return;
     if (main.classList.contains("stable-picker") && !pickerExpanded &&
         !controls.style.getPropertyValue("--picker-height") && controls.clientHeight) {
+        pickerFontSize = getComputedStyle(document.documentElement).fontSize;
         controls.style.setProperty("--picker-height", measurePickerHeight() + "px");
     }
     const list = pickerList.scrollArea;
@@ -7943,6 +7960,10 @@ const menuResize = new ResizeObserver((entries) => {
         actionsHeight = height;
     }
     const { rows, scrollArea } = activeList;
+    if (activeList === pickerList && controls.style.getPropertyValue("--picker-height") &&
+        pickerFontSize !== getComputedStyle(document.documentElement).fontSize) {
+        controls.style.removeProperty("--picker-height");
+    }
     if (main.classList.contains("in-store") && entries.some(({ target }) => target === pageList.scrollArea)) {
         const selected = pageList.rows.querySelector('[data-menu-cursor]');
         if (selected) scrollMenuRowIntoView(selected, pageList.scrollArea);
