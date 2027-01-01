@@ -3057,7 +3057,7 @@ static const char *const map_action_labels[MAP_CELL_ACTION_COUNT] = {
     [MAP_JUMP] = "Walk into a trap", [MAP_WALK] = "Walk",
     [MAP_ATTACK] = "Attack", [MAP_STEAL] = "Steal",
     [MAP_FIRE] = "Fire", [MAP_CAST] = "Cast", [MAP_THROW] = "Throw",
-    [MAP_DETAILS] = "Details", [MAP_INSPECT] = "Inspect", [MAP_FLOOR] = "Floor",
+    [MAP_DETAILS] = "Details", [MAP_INSPECT] = "Inspect", [MAP_FLOOR] = "Inspect",
     [MAP_SET_TRAP] = "Set trap", [MAP_IMPROVE_TRAP] = "Improve trap",
     [MAP_CHANGE_SHAPE] = "Change shape", [MAP_MOVE_HOUSE] = "Move house",
     [MAP_LOCK] = "Lock", [MAP_BREATHE] = "Breathe",
