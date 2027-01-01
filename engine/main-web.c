@@ -2156,7 +2156,7 @@ EM_JS(void, add_shortcut, (const char *id, const char *verb, const char *name, i
     actions.shortcuts.push({
         id: UTF8ToString(id), action, label: action + " " + UTF8ToString(name), multiple: !!multiple,
         pinLabel: pin_name ? action + " " + UTF8ToString(pin_name) : undefined,
-        mana, maxDamage: max_damage, fail: fail === -2 ? undefined : fail,
+        mana, maxDamage: max_damage > 0 ? max_damage : undefined, fail: fail === -2 ? undefined : fail,
         serial, alternateId: alternate_id ? UTF8ToString(alternate_id) : undefined,
         cost: cost ? UTF8ToString(cost) : undefined,
         amount: quantity, devices,
@@ -3206,9 +3206,7 @@ static unsigned nearby_map_actions(struct loc grid, struct object *const *object
     if (loc_eq(grid, player->grid) || !square_isknown(known, grid)) return actions;
 
     if (square_iscloseddoor(known, grid) && !(actions & (1U << MAP_OPEN_CHEST))) {
-        actions |= 1U << MAP_OPEN;
-        if (square_isunlockeddoor(square_isseen(cave, grid) ? cave : known, grid))
-            actions |= 1U << MAP_LOCK;
+        actions |= (1U << MAP_OPEN) | (1U << MAP_LOCK);
     }
     if (square_isopendoor(known, grid)) actions |= 1U << MAP_CLOSE;
     if ((square_isdisarmabletrap(known, grid) || square_ismonstertrap(known, grid)) &&
