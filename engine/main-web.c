@@ -799,7 +799,6 @@ EM_JS(void, set_menu_symbol, (int graphics, int attr, wchar_t symbol, const char
     const target = UTF8ToString(destination);
     const menu = target === "search" ? Module['knowledgeSearch'] : Module['inputMenu'];
     const owner = target === "detail" ? Module['inputContext'].detail :
-        target === "summary" ? Module['monsterSummary'].at(-1) :
         target === "health" ? Module['worldMonsterHealth'] :
         target === "results" ? Module['inputContext'].resultsList.sections.at(-1).entries.at(-1) :
         target === "card" ? menu.card : menu.rows.at(-1);
@@ -2562,10 +2561,8 @@ EM_JS(void, send_world, (int place_id, const char *place, int hp, int max_hp, co
         conditions: Module['worldConditions'], stats: Module['worldStats'],
         mapStatus: Module['worldMapStatus'],
         monsterHealth: Module['worldMonsterHealth'],
-        ...(Module['monsterSummary'] ? { monsterSummary: Module['monsterSummary'] } : {}),
         quickActions: commands ? Module['worldQuickActions'] : undefined,
     });
-    Module['monsterSummary'] = undefined;
 });
 
 EM_JS(void, start_message_recall, (void), {
@@ -2610,9 +2607,9 @@ EM_JS(void, set_world_map_status, (int light, const char *light_source, const ch
 });
 
 EM_JS(void, add_world_condition, (const char *label, const char *color, const char *group, int priority,
-        bool critical, const char *full_label), {
+        bool critical, const char *full_label, bool terrain), {
     Module['worldConditions'].push({ label: UTF8ToString(label), color: UTF8ToString(color),
-        group: UTF8ToString(group), hudPriority: priority, critical: !!critical,
+        group: UTF8ToString(group), hudPriority: priority, critical: !!critical, terrain: !!terrain,
         fullLabel: full_label ? UTF8ToString(full_label) : undefined });
 });
 
@@ -2624,14 +2621,14 @@ EM_JS(void, add_explore_discovery, (int cell), {
     Module['worldMapStatus'].discoveries.cells.add(cell);
 });
 
-enum hud_priority { HUD_REMINDER, HUD_STUDY, HUD_NORMAL, HUD_BENEFIT, HUD_URGENT, HUD_CRITICAL };
+enum hud_priority { HUD_REMINDER, HUD_STUDY, HUD_TERRAIN, HUD_NORMAL, HUD_BENEFIT, HUD_URGENT, HUD_CRITICAL };
 
 static void publish_condition(const char *label, int attr, enum hud_priority priority, const char *full_label)
 {
     char color[8];
     web_text_color(color, sizeof(color), attr);
     const char *group = priority >= HUD_URGENT ? "warnings" : priority == HUD_BENEFIT ? "benefits" : "other";
-    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, full_label);
+    add_world_condition(label, color, group, priority, priority == HUD_CRITICAL, full_label, priority == HUD_TERRAIN);
 }
 
 static void publish_map_status(void)
@@ -2731,10 +2728,8 @@ static void publish_conditions(void)
     if (player->deep_descent) publish_condition("Descent", COLOUR_WHITE, HUD_NORMAL, "Deep Descent");
     if (player->upkeep->new_spells) {
         bool has_book = player_book_has_unlearned_spells(player);
-        char study[32];
-        strnfmt(study, sizeof(study), "Study (%d)", player->upkeep->new_spells);
-        publish_condition(study, has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER,
-            format("%s · %s", study, has_book ? "Book available" : "No suitable book"));
+        publish_condition(format("Study (%d)", player->upkeep->new_spells),
+            has_book ? COLOUR_WHITE : COLOUR_L_DARK, has_book ? HUD_STUDY : HUD_REMINDER, NULL);
     }
     if (player->upkeep->new_specialties) {
         char specialties[32];
@@ -2763,7 +2758,7 @@ static void publish_conditions(void)
     }
     if (square_isdtrap(cave, player->grid))
         publish_condition("DTrap", square_dtrap_edge(cave, player->grid) ? COLOUR_YELLOW : COLOUR_L_GREEN,
-            HUD_NORMAL, "Trap-detected area");
+            HUD_TERRAIN, "Trap-detected area");
 }
 
 EM_JS(void, start_world_status, (void), {
@@ -2829,42 +2824,6 @@ static void publish_monster_health(void)
 
 static struct loc last_world_grid;
 
-EM_JS(bool, wants_monster_summary, (void), {
-    return Module['monsterListPinned']();
-});
-
-EM_JS(void, add_summary_heading, (const char *text, const char *color), {
-    Module['monsterSummary'].push({ heading: UTF8ToString(text).trim(), color: UTF8ToString(color) });
-});
-
-void web_summary_heading(const char *text, int attr)
-{
-    char color[8];
-    web_text_color(color, sizeof(color), attr);
-    add_summary_heading(text, color);
-}
-
-EM_JS(void, set_summary_entry, (const char *name, const char *sleep, int remaining, const char *color), {
-    Object.assign(Module['monsterSummary'].at(-1), {
-        name: UTF8ToString(name).trim(), sleep: UTF8ToString(sleep), remaining, color: UTF8ToString(color)
-    });
-});
-
-void web_summary_entry(const char *name, const char *sleep, int remaining,
-        int color, wchar_t symbol, int attr)
-{
-    char ink[8];
-    web_text_color(ink, sizeof(ink), color);
-    set_summary_entry(name, sleep, remaining, ink);
-    publish_menu_symbol(attr, symbol, "summary", NULL);
-}
-
-static void web_monster_summary(void)
-{
-    EM_ASM({ Module['monsterSummary'] = []; });
-    web_collect_monster_summary();
-}
-
 static void publish_world(bool commands)
 {
     const term *map = angband_term[WEB_MAP_TERM];
@@ -2898,7 +2857,6 @@ static void publish_world(bool commands)
     if (player->total_energy != damage_energy) last_damage = 0;
     if (commands) {
         publish_quick_actions();
-        if (wants_monster_summary()) web_monster_summary();
         if (pending_damage) last_damage = pending_damage;
         pending_damage = 0;
         damage_energy = player->total_energy;
