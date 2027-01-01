@@ -5502,7 +5502,7 @@ index 4801e70..769ad42 100644
 +#endif
  }
 diff --git a/src/ui-context.c b/src/ui-context.c
-index 7c7cf27..e53a8c1 100644
+index 7c7cf27..2d9ac82 100644
 --- a/src/ui-context.c
 +++ b/src/ui-context.c
 @@ -657,7 +657,7 @@ int context_menu_object(struct object *obj)
@@ -5514,7 +5514,8 @@ index 7c7cf27..e53a8c1 100644
  
  	textblock *tb;
  	region area = { 0, 0, 0, 0 };
-@@ -679,4 +679,15 @@ int context_menu_object(struct object *obj)
+@@ -678,6 +678,17 @@ int context_menu_object(struct object *obj)
+ 
  	/* 'I' is used for inspect in both keymaps. */
  	menu_dynamic_add_label(m, "Inspect", 'I', MENU_VALUE_INSPECT, labels);
 +#ifdef __EMSCRIPTEN__
@@ -5528,9 +5529,21 @@ index 7c7cf27..e53a8c1 100644
 +	if (web_is_default_ammo(obj))
 +		menu_dynamic_add_label(m, "Clear default", 'F', WEB_CLEAR_AMMO, labels);
 +#endif
-
+ 
  	if (obj_can_browse(obj)) {
-@@ -750,7 +750,7 @@ int context_menu_object(struct object *obj)
+ 		if (obj_can_cast_from(obj) && player_can_cast(player, false))
+@@ -741,16 +752,16 @@ int context_menu_object(struct object *obj)
+ 									   MENU_VALUE_DROP_ALL, labels);
+ 			}
+ 		} else if (store_at(cave, player->grid) == store_home(player)) {
+-			ADD_LABEL("Drop", CMD_DROP, MN_ROW_VALID);
++			ADD_LABEL("Stash", CMD_DROP, MN_ROW_VALID);
+ 
+ 			if (obj->number > 1) {
+ 				/* 'D' is used for ignore in rogue keymap, so swap letters. */
+ 				cmdkey = (mode == KEYMAP_MODE_ORIG) ? 'D' : 'A';
+-				menu_dynamic_add_label(m, "Drop All", cmdkey,
++				menu_dynamic_add_label(m, "Stash All", cmdkey,
  									   MENU_VALUE_DROP_ALL, labels);
  			}
  		} else if (store_will_buy_tester(obj)) {
@@ -5539,7 +5552,7 @@ index 7c7cf27..e53a8c1 100644
  		}
  	} else {
  		menu_row_validity_t valid = (inven_carry_okay(obj)) ?
-@@ -795,13 +795,43 @@ int context_menu_object(struct object *obj)
+@@ -795,15 +806,53 @@ int context_menu_object(struct object *obj)
  	region_erase_bordered(&r);
  
  	prt(format("(Enter to select, ESC) Command for %s:", header), 0, 0);
@@ -5582,8 +5595,18 @@ index 7c7cf27..e53a8c1 100644
 +#endif
  	cmdkey = cmd_lookup_key(selected, mode);
  
++	if ((selected == CMD_DROP || selected == MENU_VALUE_DROP_ALL) &&
++			square_isshop(cave, player->grid)) {
++		struct store *store = store_at(cave, player->grid);
++		if (store && key_confirm_command(cmd_lookup_key(CMD_DROP, mode)))
++			store_sell_item(store, obj, selected == MENU_VALUE_DROP_ALL);
++		return 1;
++	}
++
  	switch (selected) {
-@@ -816,7 +840,11 @@ int context_menu_object(struct object *obj)
+ 		case -1:
+ 			/* User cancelled the menu. */
+@@ -816,16 +865,17 @@ int context_menu_object(struct object *obj)
  			object_desc(header, sizeof(header), obj,
  				ODESC_PREFIX | ODESC_FULL, player);
  
@@ -5595,7 +5618,34 @@ index 7c7cf27..e53a8c1 100644
  			textblock_free(tb);
  			return 2;
  
-@@ -1153,10 +1181,48 @@ static void cmd_sub_entry(struct menu *menu, int oid, bool cursor, int row,
+ 		case MENU_VALUE_DROP_ALL:
+ 			/* Drop entire stack without confirmation. */
+-			if (square_isshop(cave, player->grid))
+-				cmdq_push(CMD_STASH);
+-			else
+-				cmdq_push(CMD_DROP);
++			cmdq_push(CMD_DROP);
+ 			cmd_set_arg_item(cmdq_peek(), "item", obj);
+ 			cmd_set_arg_number(cmdq_peek(), "quantity", obj->number);
+ 			return 1;
+@@ -884,16 +934,6 @@ int context_menu_object(struct object *obj)
+ 	} else {
+ 		cmdq_push(selected);
+ 		cmd_set_arg_item(cmdq_peek(), "item", obj);
+-
+-		/* If we're in a store, change the "drop" command to "stash". */
+-		if (selected == CMD_DROP &&
+-			square_isshop(cave, player->grid)) {
+-			struct command *gc = cmdq_peek();
+-			if (store_at(cave, player->grid) == store_home(player))
+-				gc->code = CMD_STASH;
+-			else
+-				gc->code = CMD_SELL;
+-		}
+ 	}
+ 
+ 	return 1;
+@@ -1153,10 +1193,48 @@ static void cmd_sub_entry(struct menu *menu, int oid, bool cursor, int row,
  	}
  }
  
@@ -5645,7 +5695,7 @@ index 7c7cf27..e53a8c1 100644
  {
  	struct menu menu;
  	menu_iter commands_menu = { NULL, NULL, cmd_sub_entry, NULL, NULL };
-@@ -1171,12 +1237,31 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1171,12 +1249,31 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  	bool result = false;
  
  	/* Set up the menu */
@@ -5677,7 +5727,7 @@ index 7c7cf27..e53a8c1 100644
  
  	/* Set up the screen */
  	screen_save();
-@@ -1186,11 +1271,18 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1186,11 +1283,18 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  		/* Select an entry */
  		evt = menu_select(&menu, 0, true);
  
@@ -5699,7 +5749,7 @@ index 7c7cf27..e53a8c1 100644
  				break;
  			} else {
  				/*
-@@ -1201,13 +1293,12 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1201,13 +1305,12 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  				 * Look up the list of commands for the nested
  				 * menu.
  				 */
@@ -5717,7 +5767,7 @@ index 7c7cf27..e53a8c1 100644
  						break;
  					}
  				} else {
-@@ -1239,12 +1330,21 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
+@@ -1239,12 +1342,21 @@ static bool cmd_menu(struct command_list *list, void *selection_p)
  	return result;
  }
  
@@ -5740,7 +5790,7 @@ index 7c7cf27..e53a8c1 100644
  	else
  		return false;
  }
-@@ -1278,6 +1378,11 @@ struct cmd_info *textui_action_menu_choose(void)
+@@ -1278,6 +1390,11 @@ struct cmd_info *textui_action_menu_choose(void)
  
  	if (!command_menu)
  		command_menu = menu_new(MN_SKIN_SCROLL, &command_menu_iter);
@@ -8746,7 +8796,7 @@ index 516b0d7..99a23ec 100644
  			bool keymap_ok = true;
  			switch (ke.key.code) {
 diff --git a/src/ui-input.h b/src/ui-input.h
-index 1182f0e..d92f6bb 100644
+index 1182f0e..1d58c07 100644
 --- a/src/ui-input.h
 +++ b/src/ui-input.h
 @@ -24,6 +24,210 @@
@@ -8915,7 +8965,7 @@ index 1182f0e..d92f6bb 100644
 +void web_set_inventory_selection(int row);
 +void web_set_store(struct store *store, bool inspect_only, bool item_actions);
 +int web_store_price_one(struct store *store, struct object *stock);
-+int web_store_quantity(struct store *store, struct object *item, int stock_index, bool single);
++int web_store_quantity(struct store *store, struct object *item, int stock_index, bool fixed);
 +enum { WEB_SEARCH_CLOSED = -2, WEB_SEARCH_COLLECT = -1 };
 +extern int web_search_entry;
 +void web_begin_search(void);
@@ -8960,7 +9010,7 @@ index 1182f0e..d92f6bb 100644
  /**
   * Holds a generic command.  If hook is not NULL, that function
   * will be called.  Otherwise, if cmd is not CMD_NULL, that command
-@@ -67,6 +258,10 @@ struct command_list
+@@ -67,6 +271,10 @@ struct command_list
  	int keymap;
  };
  
@@ -8971,7 +9021,7 @@ index 1182f0e..d92f6bb 100644
  #define SCAN_INSTANT ((uint32_t) -1)
  #define SCAN_OFF 0
  
-@@ -104,6 +299,7 @@ ui_event inkey_m(void);
+@@ -104,6 +312,7 @@ ui_event inkey_m(void);
  void display_message(game_event_type unused, game_event_data *data, void *user);
  void bell_message(game_event_type unused, game_event_data *data, void *user);
  void message_flush(game_event_type unused, game_event_data *data, void *user);
@@ -8979,7 +9029,7 @@ index 1182f0e..d92f6bb 100644
  void clear_from(int row);
  bool askfor_aux_keypress(char *buf, size_t buflen, size_t *curs, size_t *len,
  						 struct keypress keypress, bool firsttime);
-@@ -114,6 +310,7 @@ bool askfor_aux_ext(char *buf, size_t len,
+@@ -114,6 +323,7 @@ bool askfor_aux_ext(char *buf, size_t len,
  	bool (*keypress_h)(char *, size_t, size_t *, size_t *, struct keypress, bool),
  	int (*mouse_h)(char *, size_t, size_t *, size_t *, struct mouseclick, bool));
  bool get_character_name(char *buf, size_t buflen);
@@ -13129,8 +13179,21 @@ index 10e10e0..41019a9 100644
  	screen_load();
 +#endif
  }
+diff --git a/src/ui-store.h b/src/ui-store.h
+index 27adbcb..e88a1ce 100644
+--- a/src/ui-store.h
++++ b/src/ui-store.h
+@@ -20,7 +20,7 @@
+ #ifndef INCLUDED_UI_STORE_H
+ #define INCLUDED_UI_STORE_H
+ 
+-
++bool store_sell_item(struct store *store, struct object *obj, bool all);
+ void textui_store_knowledge(struct store *store);
+ void enter_store(game_event_type type, game_event_data *data, void *user);
+ void use_store(game_event_type type, game_event_data *data, void *user);
 diff --git a/src/ui-store.c b/src/ui-store.c
-index 514c73e..d51b540 100644
+index 514c73e..1f9e601 100644
 --- a/src/ui-store.c
 +++ b/src/ui-store.c
 @@ -39,6 +39,10 @@
@@ -13179,7 +13242,7 @@ index 514c73e..d51b540 100644
  static bool store_get_check(const char *prompt)
  {
  	struct keypress ch;
-@@ -480,6 +488,8 @@ static bool store_get_check(const char *prompt)
+@@ -480,21 +488,22 @@ static bool store_get_check(const char *prompt)
  	return (true);
  }
  
@@ -13188,19 +13251,25 @@ index 514c73e..d51b540 100644
  /*
   * Sell an object, or drop if it we're in the home.
   */
-@@ -494,7 +504,11 @@ static bool store_sell(struct store_context *ctx)
- 	struct object object_type_body = OBJECT_NULL;
- 	struct object *temp_obj = &object_type_body;
+ static bool store_sell(struct store_context *ctx)
+ {
+-	int amt;
+ 	int get_mode = USE_EQUIP | USE_INVEN | USE_FLOOR | USE_QUIVER;
  
+ 	struct store *store = ctx->store;
+ 
+ 	struct object *obj;
+-	struct object object_type_body = OBJECT_NULL;
+-	struct object *temp_obj = &object_type_body;
+ 
+-	char o_name[120];
 +#ifdef __EMSCRIPTEN__
 +	get_mode |= WEB_STORE_TRADE;
-+#else
- 	char o_name[120];
 +#endif
  
  	item_tester tester = NULL;
  
-@@ -508,7 +522,11 @@ static bool store_sell(struct store_context *ctx)
+@@ -508,7 +517,11 @@ static bool store_sell(struct store_context *ctx)
  	prt("", 0, 0);
  
  	if (store_is_home(store)) {
@@ -13212,19 +13281,42 @@ index 514c73e..d51b540 100644
  	} else {
  		tester = store_will_buy_tester;
  		get_mode |= SHOW_PRICES;
-@@ -530,7 +548,11 @@ static bool store_sell(struct store_context *ctx)
+@@ -520,6 +533,22 @@ static bool store_sell(struct store_context *ctx)
+ 	if (!get_item(&obj, prompt, reject, CMD_DROP, tester, get_mode))
+ 		return false;
+ 
++	if (!store_sell_item(store, obj, false)) return false;
++
++	/* Update the display */
++	ctx->flags |= STORE_GOLD_CHANGE;
++	return true;
++}
++
++bool store_sell_item(struct store *store, struct object *obj, bool all)
++{
++	int amt;
++	struct object object_type_body = OBJECT_NULL;
++	struct object *temp_obj = &object_type_body;
++#ifndef __EMSCRIPTEN__
++	char o_name[120];
++#endif
++
+ 	/* Cannot remove stickied objects */
+ 	if (object_is_equipped(player->body, obj) && !obj_can_takeoff(obj)) {
+ 		/* Oops */
+@@ -530,7 +559,11 @@ static bool store_sell(struct store_context *ctx)
  	}
  
  	/* Get a quantity */
 +#ifdef __EMSCRIPTEN__
-+	amt = web_store_quantity(store, obj, -1, false);
++	amt = web_store_quantity(store, obj, -1, all);
 +#else
  	amt = get_quantity(NULL, obj->number);
 +#endif
  
  	/* Allow user abort */
  	if (amt <= 0) return false;
-@@ -548,12 +570,21 @@ static bool store_sell(struct store_context *ctx)
+@@ -548,12 +581,21 @@ static bool store_sell(struct store_context *ctx)
  		return false;
  	}
  
@@ -13249,7 +13341,7 @@ index 514c73e..d51b540 100644
  		/* Extract the value of the items */
  		int32_t price = price_item(store, temp_obj, true, amt);
  
-@@ -572,6 +603,9 @@ static bool store_sell(struct store_context *ctx)
+@@ -572,20 +614,20 @@ static bool store_sell(struct store_context *ctx)
  		}
  
  		screen_load();
@@ -13257,9 +13349,25 @@ index 514c73e..d51b540 100644
 +		object_wipe(temp_obj);
 +#endif
  
- 		cmdq_push(CMD_SELL);
+-		cmdq_push(CMD_SELL);
++		if (cmdq_push(CMD_SELL)) return false;
  		cmd_set_arg_item(cmdq_peek(), "item", obj);
-@@ -601,11 +635,12 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
+ 		cmd_set_arg_number(cmdq_peek(), "quantity", amt);
+ 	} else { /* Player is at home */
+ 		object_wipe(temp_obj);
+-		cmdq_push(CMD_STASH);
++		if (cmdq_push(CMD_STASH)) return false;
+ 		cmd_set_arg_item(cmdq_peek(), "item", obj);
+ 		cmd_set_arg_number(cmdq_peek(), "quantity", amt);
+ 	}
+ 
+-	/* Update the display */
+-	ctx->flags |= STORE_GOLD_CHANGE;
+-
+ 	return true;
+ }
+ 
+@@ -601,11 +643,12 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
  	struct object *obj = ctx->list[item];
  	struct object *dummy = NULL;
  
@@ -13275,7 +13383,7 @@ index 514c73e..d51b540 100644
  
  	/* Clear all current messages */
  	msg_flag = false;
-@@ -615,6 +650,10 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
+@@ -615,6 +658,10 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
  	/*** Check the player can get any at all ***/
  
  	/* Get an amount if we weren't given one */
@@ -13286,7 +13394,7 @@ index 514c73e..d51b540 100644
  	if (single) {
  		amt = 1;
  
-@@ -684,6 +723,8 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
+@@ -684,6 +731,8 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
  		if (amt <= 0) return false;
  	}
  
@@ -13295,7 +13403,7 @@ index 514c73e..d51b540 100644
  	/* Get desired object */
  	dummy = object_new();
  	object_copy_amt(dummy, obj, amt);
-@@ -697,6 +738,7 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
+@@ -697,6 +746,7 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
  
  	/* Attempt to buy it */
  	if (!store_is_home(store)) {
@@ -13303,7 +13411,7 @@ index 514c73e..d51b540 100644
  		bool response;
  
  		bool obj_is_book = tval_is_book_k(obj->kind);
-@@ -724,6 +766,7 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
+@@ -724,6 +774,7 @@ static bool store_purchase(struct store_context *ctx, int item, bool single)
  
  		/* Negative response, so give up */
  		if (!response) return false;
@@ -13311,7 +13419,7 @@ index 514c73e..d51b540 100644
  
  		cmdq_push(CMD_BUY);
  		cmd_set_arg_item(cmdq_peek(), "item", obj);
-@@ -753,7 +796,6 @@ static void store_examine(struct store_context *ctx, int item)
+@@ -753,7 +804,6 @@ static void store_examine(struct store_context *ctx, int item)
  	struct object *obj;
  	char header[120];
  	textblock *tb;
@@ -13319,7 +13427,7 @@ index 514c73e..d51b540 100644
  	uint32_t odesc_flags = ODESC_PREFIX | ODESC_FULL;
  
  	if (item < 0) return;
-@@ -773,13 +815,28 @@ static void store_examine(struct store_context *ctx, int item)
+@@ -773,13 +823,28 @@ static void store_examine(struct store_context *ctx, int item)
  
  	/* Show full info in most stores, but normal info in player home */
  	tb = object_info(obj, OINFO_NONE);
@@ -13349,7 +13457,7 @@ index 514c73e..d51b540 100644
  		textui_book_browse(obj);
  }
  
-@@ -851,7 +908,9 @@ static bool store_process_command_key(struct keypress kp)
+@@ -851,7 +916,9 @@ static bool store_process_command_key(struct keypress kp)
  		case 'i': do_cmd_inven(); break;
  		case '|': do_cmd_quiver(); break;
  		case KTRL('E'): toggle_inven_equip(); break;
@@ -13359,7 +13467,7 @@ index 514c73e..d51b540 100644
  		case KTRL('P'): do_cmd_messages(); break;
  		case ')': do_cmd_save_screen(); break;
  
-@@ -867,15 +926,133 @@ static bool store_process_command_key(struct keypress kp)
+@@ -867,15 +934,133 @@ static bool store_process_command_key(struct keypress kp)
  /**
   * Select an item from the store's stock, and return the stock index
   */
@@ -13494,7 +13602,7 @@ index 514c73e..d51b540 100644
  	if (!no_act) {
  		m->flags &= ~MN_NO_ACTION;
  	}
-@@ -890,6 +1051,22 @@ static int store_get_stock(struct menu *m, int oid)
+@@ -890,6 +1075,22 @@ static int store_get_stock(struct menu *m, int oid)
  	return oid;
  }
  
@@ -13517,7 +13625,7 @@ index 514c73e..d51b540 100644
  /** Enum for context menu entries */
  enum {
  	ACT_INSPECT_INVEN,
-@@ -1007,6 +1184,10 @@ static bool context_menu_store_item(struct store_context *ctx, const int oid, in
+@@ -1007,6 +1208,10 @@ static bool context_menu_store_item(struct store_context *ctx, const int oid, in
  	region_erase_bordered(&m->boundary);
  
  	prt(format("(Enter to select, ESC) Command for %s:", header), 0, 0);
@@ -13528,7 +13636,7 @@ index 514c73e..d51b540 100644
  	selected = menu_dynamic_select(m);
  
  	menu_dynamic_free(m);
-@@ -1034,6 +1215,76 @@ static bool store_menu_handle(struct menu *m, const ui_event *event, int oid)
+@@ -1034,6 +1239,76 @@ static bool store_menu_handle(struct menu *m, const ui_event *event, int oid)
  	bool processed = true;
  	struct store_context *ctx = menu_priv(m);
  	struct store *store = ctx->store;
@@ -13605,7 +13713,7 @@ index 514c73e..d51b540 100644
  	
  	if (event->type == EVT_SELECT) {
  		/* HACK there's no mouse event coordinates to use for */
-@@ -1102,31 +1353,12 @@ static bool store_menu_handle(struct menu *m, const ui_event *event, int oid)
+@@ -1102,31 +1377,12 @@ static bool store_menu_handle(struct menu *m, const ui_event *event, int oid)
  			case 'p':
  			case 'g':
  				/* use the old way of purchasing items */
@@ -13639,7 +13747,7 @@ index 514c73e..d51b540 100644
  				break;
  
  			case '?': {
-@@ -1199,6 +1431,10 @@ static void store_menu_init(struct store_context *ctx, struct store *store, bool
+@@ -1199,6 +1455,10 @@ static void store_menu_init(struct store_context *ctx, struct store *store, bool
  
  	/* Init the menu structure */
  	menu_init(menu, MN_SKIN_SCROLL, &store_menu);
@@ -13650,7 +13758,7 @@ index 514c73e..d51b540 100644
  	menu_setpriv(menu, 0, ctx);
  
  	/* Calculate the positions of things and draw */
-@@ -1217,22 +1453,54 @@ static void store_menu_init(struct store_context *ctx, struct store *store, bool
+@@ -1217,22 +1477,54 @@ static void store_menu_init(struct store_context *ctx, struct store *store, bool
  void textui_store_knowledge(struct store *store)
  {
  	struct store_context ctx;
@@ -13707,7 +13815,7 @@ index 514c73e..d51b540 100644
  
  	screen_load();
  
-@@ -1301,7 +1569,16 @@ void use_store(game_event_type type, game_event_data *data, void *user)
+@@ -1301,7 +1593,16 @@ void use_store(game_event_type type, game_event_data *data, void *user)
  		prt_welcome(store->owner);
  
  	/* Shopping */
@@ -13724,7 +13832,7 @@ index 514c73e..d51b540 100644
  
  	/* Shopping's done */
  	event_remove_handler(EVENT_STORECHANGED, refresh_stock, &ctx);
-@@ -1312,7 +1589,7 @@ void use_store(game_event_type type, game_event_data *data, void *user)
+@@ -1312,7 +1613,7 @@ void use_store(game_event_type type, game_event_data *data, void *user)
  	player->upkeep->energy_use = z_info->move_energy;
  
  	/* Flush messages */
